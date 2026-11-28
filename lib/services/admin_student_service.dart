@@ -178,6 +178,57 @@ class AdminStudentService {
     throw Exception(_errorFrom(response, 'change the account status'));
   }
 
+  /// PATCH /admin/students/:id/full-access
+  ///
+  /// Turns the owner override on or off. Returns the flag as the SERVER now
+  /// stores it - never assumed from what was sent. Takes effect on the
+  /// student's next request; nobody is signed out.
+  Future<bool> setFullAccess({
+    required int studentId,
+    required bool fullAccess,
+  }) async {
+    final token = await _requireToken();
+
+    final response = await http
+        .patch(
+          Uri.parse('$baseUrl/admin/students/$studentId/full-access'),
+          headers: _headers(token),
+          body: jsonEncode({'fullAccess': fullAccess}),
+        )
+        .timeout(const Duration(seconds: 30));
+
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      final student = decoded['student'];
+      if (student is! Map<String, dynamic> || student['fullAccess'] is! bool) {
+        throw Exception('The server did not return the updated student.');
+      }
+      return student['fullAccess'] as bool;
+    }
+
+    throw Exception(_errorFrom(response, 'change full access'));
+  }
+
+  /// DELETE /admin/students/:id
+  ///
+  /// Permanent. Removes the account and everything stored against it -
+  /// progress, attempts, saved items, comments, sessions and subscriptions -
+  /// exactly as the student's own "Delete account" does. No undo.
+  Future<void> deleteStudent(int studentId) async {
+    final token = await _requireToken();
+
+    final response = await http
+        .delete(
+          Uri.parse('$baseUrl/admin/students/$studentId'),
+          headers: _headers(token),
+        )
+        .timeout(const Duration(seconds: 30));
+
+    if (response.statusCode == 200) return;
+
+    throw Exception(_errorFrom(response, 'delete the student'));
+  }
+
   /// POST /admin/students/:id/sessions/revoke
   ///
   /// Signs the student out without blocking them. This is the fix for someone

@@ -55,5 +55,12 @@ class AdminStudentProvider extends ChangeNotifier {
       page: _pagination?.page ?? 1,
       limit: _pagination?.limit ?? 10,
     );
+    // Deleting the only student on the last page leaves that page empty;
+    // step back to the new last page instead of showing "no students".
+    final p = _pagination;
+    if (_errorMessage == null && _students.isEmpty && p != null &&
+        p.page > 1 && p.total > 0) {
+      await loadStudents(page: p.totalPages, limit: p.limit);
+    }
   }
 }

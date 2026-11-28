@@ -345,6 +345,10 @@ class StudentDetail {
   /// from stays authoritative.
   final String? status;
 
+  /// The stored owner-override flag (`student.fullAccess`). Null when the
+  /// payload does not carry it.
+  final bool? fullAccess;
+
   const StudentDetail({
     required this.progress,
     this.chapters = const [],
@@ -355,6 +359,7 @@ class StudentDetail {
     this.lastLoginAt,
     this.lastSeenAt,
     this.status,
+    this.fullAccess,
   });
 
   /// The API caps each history array at 20. A full array means there is very
@@ -408,6 +413,9 @@ class StudentDetail {
       lastLoginAt: stamp('lastLoginAt'),
       lastSeenAt: stamp('lastSeenAt'),
       status: (root['status'] ?? json['status']) as String?,
+      fullAccess: (root['fullAccess'] ?? json['fullAccess']) is bool
+          ? (root['fullAccess'] ?? json['fullAccess']) as bool
+          : null,
       progress: StudentProgress.fromJson(progress ?? const {}),
       chapters: listOf(
         const ['chapters', 'chapterProgress', 'courseProgress', 'syllabus'],

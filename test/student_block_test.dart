@@ -53,6 +53,45 @@ void main() {
     expect(after.phone, '123');
   });
 
+  test('a status reply keeps the course, phone, joined date and full access',
+      () {
+    final row = AdminStudentModel.fromJson({
+      'id': 38,
+      'name': 'Block Test',
+      'email': 'a@b.c',
+      'phone': '123',
+      'status': 'verified',
+      'createdAt': '2025-01-15T09:00:00.000Z',
+      'fullAccess': true,
+      'course': {'id': 4, 'title': 'NEET PG', 'isPremium': true, 'status': 'published'},
+      'courseType': {'id': 2, 'title': 'Prep', 'isPremium': false, 'status': 'published'},
+    });
+    // Exactly what PATCH /admin/students/:id/status sends back.
+    final reply = AdminStudentModel.fromJson({
+      'id': 38,
+      'name': 'Block Test',
+      'email': 'a@b.c',
+      'status': 'blocked',
+      'isBlocked': true,
+    });
+
+    final merged = row.withStatusFrom(reply);
+
+    expect(merged.isBlocked, isTrue);
+    expect(merged.course?.id, 4);
+    expect(merged.course?.title, 'NEET PG');
+    expect(merged.courseType?.id, 2);
+    expect(merged.phone, '123');
+    expect(merged.createdAt, DateTime.utc(2025, 1, 15, 9));
+    expect(merged.fullAccess, isTrue);
+
+    // And back again on unblock.
+    final unblocked = merged.withStatusFrom(AdminStudentModel.fromJson(
+        {'id': 38, 'email': 'a@b.c', 'status': 'verified'}));
+    expect(unblocked.isBlocked, isFalse);
+    expect(unblocked.course?.id, 4);
+  });
+
   group('session block', () {
     test('is read off the detail payload', () {
       final detail = StudentDetail.fromJson({
