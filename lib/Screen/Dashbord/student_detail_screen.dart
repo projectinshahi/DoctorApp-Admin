@@ -54,14 +54,25 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
   bool _isLoadingDetail = false;
   String? _detailError;
 
-  /// Replaced wholesale by whatever PATCH .../status returns, never patched
-  /// field by field: the response is the only thing that knows the change
-  /// landed.
+  /// After a block / unblock, carries the status PATCH .../status returned
+  /// (never flipped locally) with every other field kept - see
+  /// [AdminStudentModel.withStatusFrom]. The reply has no course, phone or
+  /// createdAt, so it is never adopted wholesale.
   late AdminStudentModel _student = widget.student;
 
   /// True once the status changed, so the list behind can refresh on pop
   /// rather than showing a stale chip.
   bool _changed = false;
+
+  /// The owner-override flag. Kept apart from [_student] because it changes
+  /// through its own endpoint and the detail payload, not PATCH .../status.
+  /// Seeded from the list row, then taken from the detail payload and from
+  /// PATCH .../full-access replies - never flipped locally.
+  late bool _fullAccess = widget.student.fullAccess;
+
+  /// True while a full-access or delete request is in flight, so the
+  /// controls cannot be fired twice.
+  bool _busy = false;
 
   String get _displayName {
     final name = _student.name?.trim();
@@ -86,6 +97,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       setState(() {
         _isLoadingDetail = false;
         _detail = detail;
+        if (detail.fullAccess != null) _fullAccess = detail.fullAccess!;
       });
     } catch (e) {
       if (!mounted) return;
@@ -245,6 +257,8 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                     ],
                   ),
                   const SizedBox(height: 14),
+                  _fullAccessCard(),
+                  const SizedBox(height: 14),
                   _accountActions(),
                   const SizedBox(height: 24),
 
@@ -256,6 +270,11 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                   const _SectionLabel('Subscription'),
                   const SizedBox(height: 10),
                   _subscriptionSection(),
+                  const SizedBox(height: 32),
+
+                  const _SectionLabel('Danger zone'),
+                  const SizedBox(height: 10),
+                  _dangerZone(),
                 ],
               ),
             ),
@@ -316,6 +335,93 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
   Future<void> _signOutEverywhere() async {
     final done = await confirmSignOutEverywhere(context, _student);
     if (done && mounted) await _loadDetail();
+  }
+
+  Future<void> _setFullAccess(bool value) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final stored = await confirmSetFullAccess(
+      context,
+      _student,
+      fullAccess: value,
+    );
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (stored != null) {
+        _fullAccess = stored;
+        _changed = true;
+      }
+    });
+    // Lesson rows show what the student can open, which this just changed.
+    if (stored != null) await _loadDetail();
+  }
+
+  Future<void> _deleteStudent() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final deleted = await confirmDeleteStudent(context, _student);
+    if (!mounted) return;
+    if (!deleted) {
+      setState(() => _busy = false);
+      return;
+    }
+    // Back to the list, which re-reads itself through onChanged on pop.
+    _changed = true;
+    Navigator.of(context).pop();
+  }
+
+  /// The owner override, on its own card so it is not mistaken for a status.
+  Widget _fullAccessCard() {
+    return Container(
+      decoration: BoxDecoration(
+        color: LmsColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: LmsColors.border),
+      ),
+      child: SwitchListTile(
+        value: _fullAccess,
+        onChanged: _busy ? null : _setFullAccess,
+        activeThumbColor: LmsColors.primary,
+        secondary: Icon(
+          _fullAccess ? Icons.workspace_premium_rounded : Icons.lock_outline_rounded,
+          color: _fullAccess ? LmsColors.primary : LmsColors.textGrey,
+        ),
+        title: const Text(
+          'Full access',
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 14,
+            color: LmsColors.textDark,
+          ),
+        ),
+        subtitle: Text(
+          _fullAccess
+              ? (_student.isBlocked
+                  ? 'On, but has no effect while the account is blocked.'
+                  : 'On: opens all premium content with no plan.')
+              : 'Off: content follows their subscription.',
+          style: const TextStyle(fontSize: 12.5, color: LmsColors.textGrey),
+        ),
+      ),
+    );
+  }
+
+  /// Kept apart from the other actions, at the end of the account section.
+  Widget _dangerZone() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: FilledButton.icon(
+        onPressed: _busy ? null : _deleteStudent,
+        icon: const Icon(Icons.delete_forever_rounded, size: 18),
+        label: const Text('Delete student'),
+        style: FilledButton.styleFrom(
+          backgroundColor: LmsColors.error,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        ),
+      ),
+    );
   }
 
   Widget _accountActions() {

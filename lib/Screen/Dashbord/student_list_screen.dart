@@ -187,7 +187,14 @@ class _StudentRow extends StatelessWidget {
         // fills its column reads as a button.
         final statusBlock = Align(
           alignment: Alignment.centerLeft,
-          child: StudentStatusChip(student: student, dense: true),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              StudentStatusChip(student: student, dense: true),
+              if (student.fullAccess) const _FullAccessBadge(),
+            ],
+          ),
         );
 
         final menu = _StudentRowMenu(student: student, onChanged: onChanged);
@@ -279,6 +286,41 @@ class _StudentRow extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+// ── "Full access": the owner override is on for this student. ─────────
+class _FullAccessBadge extends StatelessWidget {
+  const _FullAccessBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Opens all premium content without a plan',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: LmsColors.primarySoft,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: LmsColors.primary.withValues(alpha: 0.3)),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.workspace_premium_rounded, size: 12, color: LmsColors.primary),
+            SizedBox(width: 5),
+            Text(
+              'Full access',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: LmsColors.primary,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -60,6 +60,12 @@ class AdminStudentModel {
   final CourseInfo? course;
   final CourseInfo? courseType;
 
+  /// The owner override: opens every premium lesson, video, quiz and test
+  /// with no plan. Set on the detail screen (PATCH .../full-access) or by
+  /// scripts/grantFullAccess.js. False when a response leaves it out - the
+  /// PATCH .../status reply does - so never trust it from that reply.
+  final bool fullAccess;
+
   AdminStudentModel({
     required this.id,
     this.name,
@@ -69,6 +75,7 @@ class AdminStudentModel {
     required this.createdAt,
     this.course,
     this.courseType,
+    this.fullAccess = false,
   });
 
   factory AdminStudentModel.fromJson(Map<String, dynamic> json) {
@@ -85,6 +92,7 @@ class AdminStudentModel {
       courseType: json['courseType'] != null
           ? CourseInfo.fromJson(json['courseType'] as Map<String, dynamic>)
           : null,
+      fullAccess: json['fullAccess'] == true,
     );
   }
 
@@ -96,10 +104,19 @@ class AdminStudentModel {
   /// unrecognised status is visible rather than silently normalised.
   String get statusLabel => statusValue?.label ?? (status.isEmpty ? 'Unknown' : status);
 
-  /// Used to carry a status change back from PATCH .../status without
-  /// refetching the list. The response returns only the account fields, so
-  /// everything else is kept.
-  AdminStudentModel copyWith({String? status}) => AdminStudentModel(
+  /// Adopts the server-confirmed status from a PATCH .../status reply and
+  /// keeps every other field from this object.
+  ///
+  /// That reply carries only id, name, email and status - no phone,
+  /// createdAt, course, courseType or fullAccess. Adopting it wholesale
+  /// blanked the "Selected course" card and reset "Registered" to today.
+  AdminStudentModel withStatusFrom(AdminStudentModel reply) =>
+      copyWith(status: reply.status);
+
+  /// Carries a status or full-access change without refetching; everything
+  /// else is kept.
+  AdminStudentModel copyWith({String? status, bool? fullAccess}) =>
+      AdminStudentModel(
         id: id,
         name: name,
         email: email,
@@ -108,6 +125,7 @@ class AdminStudentModel {
         createdAt: createdAt,
         course: course,
         courseType: courseType,
+        fullAccess: fullAccess ?? this.fullAccess,
       );
 }
 

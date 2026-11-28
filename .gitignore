@@ -46,3 +46,4 @@ app.*.map.json
 
 # Gradle output from `flutter build apk` - regenerated on every build.
 /android/build/
+.vercel
