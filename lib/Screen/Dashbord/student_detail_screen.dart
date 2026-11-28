@@ -372,54 +372,182 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
   }
 
   /// The owner override, on its own card so it is not mistaken for a status.
+  ///
+  /// Laid out like an Account row (grey icon, label, value side) so it reads
+  /// as part of the same section; the switch sits where a value would.
   Widget _fullAccessCard() {
+    final on = _fullAccess;
+    final paused = on && _student.isBlocked;
+    final helper = on
+        ? (paused
+            ? 'On, but has no effect while the account is blocked.'
+            : 'On: opens all premium content with no plan.')
+        : 'Unlocks all premium content without a plan.';
+
     return Container(
-      decoration: BoxDecoration(
-        color: LmsColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: LmsColors.border),
-      ),
-      child: SwitchListTile(
-        value: _fullAccess,
-        onChanged: _busy ? null : _setFullAccess,
-        activeThumbColor: LmsColors.primary,
-        secondary: Icon(
-          _fullAccess ? Icons.workspace_premium_rounded : Icons.lock_outline_rounded,
-          color: _fullAccess ? LmsColors.primary : LmsColors.textGrey,
-        ),
-        title: const Text(
-          'Full access',
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 14,
-            color: LmsColors.textDark,
+      decoration: lmsCard,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: _busy ? null : () => _setFullAccess(!on),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            child: Row(
+              children: [
+                Icon(
+                  on
+                      ? Icons.workspace_premium_rounded
+                      : Icons.workspace_premium_outlined,
+                  size: 17,
+                  color: on ? LmsColors.primary : LmsColors.textGrey,
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Text(
+                            'Full access',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: LmsColors.textDark,
+                            ),
+                          ),
+                          if (on) _FullAccessBadge(paused: paused),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        helper,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          height: 1.35,
+                          color: LmsColors.textGrey,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Switch(
+                  value: on,
+                  onChanged: _busy ? null : _setFullAccess,
+                  activeThumbColor: Colors.white,
+                  activeTrackColor: LmsColors.primary,
+                  inactiveThumbColor: LmsColors.textGrey,
+                  inactiveTrackColor: LmsColors.bg,
+                  trackOutlineColor: WidgetStatePropertyAll(
+                    on ? Colors.transparent : LmsColors.border,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        subtitle: Text(
-          _fullAccess
-              ? (_student.isBlocked
-                  ? 'On, but has no effect while the account is blocked.'
-                  : 'On: opens all premium content with no plan.')
-              : 'Off: content follows their subscription.',
-          style: const TextStyle(fontSize: 12.5, color: LmsColors.textGrey),
         ),
       ),
     );
   }
 
-  /// Kept apart from the other actions, at the end of the account section.
+  /// Kept apart from the other actions, at the end of the page, in a red
+  /// outlined box so nobody wanders into it.
   Widget _dangerZone() {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: FilledButton.icon(
-        onPressed: _busy ? null : _deleteStudent,
-        icon: const Icon(Icons.delete_forever_rounded, size: 18),
-        label: const Text('Delete student'),
-        style: FilledButton.styleFrom(
-          backgroundColor: LmsColors.error,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    final button = OutlinedButton.icon(
+      onPressed: _busy ? null : _deleteStudent,
+      icon: const Icon(Icons.delete_forever_rounded, size: 18),
+      label: const Text('Delete student'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: LmsColors.error,
+        backgroundColor: LmsColors.surface,
+        side: BorderSide(color: LmsColors.error.withValues(alpha: 0.55)),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+
+    final text = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: LmsColors.error.withValues(alpha: 0.10),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.warning_amber_rounded,
+            size: 18,
+            color: LmsColors.error,
+          ),
         ),
+        const SizedBox(width: 12),
+        const Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Delete this student',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: LmsColors.textDark,
+                ),
+              ),
+              SizedBox(height: 3),
+              Text(
+                'Permanently erases the account and all of its data. '
+                'There is no undo.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.35,
+                  color: LmsColors.textGrey,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: LmsColors.errorBg.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: LmsColors.errorBorder),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Side by side on a desktop; the button drops under the text on a
+          // phone rather than squeezing it.
+          if (constraints.maxWidth < 480) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                text,
+                const SizedBox(height: 14),
+                Padding(
+                  padding: const EdgeInsets.only(left: 46),
+                  child: button,
+                ),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: text),
+              const SizedBox(width: 16),
+              button,
+            ],
+          );
+        },
       ),
     );
   }
@@ -985,6 +1113,46 @@ class _PlanRow extends StatelessWidget {
                 fontWeight: FontWeight.w800,
                 color: plan.isActive ? LmsColors.success : LmsColors.textGrey,
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The small pill beside "Full access" once it is on. Gold "Paused" while the
+/// account is blocked, because then the override does nothing.
+class _FullAccessBadge extends StatelessWidget {
+  final bool paused;
+  const _FullAccessBadge({required this.paused});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = paused ? const Color(0xFFB8860B) : LmsColors.primary;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            paused ? Icons.pause_circle_outline_rounded : Icons.verified_rounded,
+            size: 11,
+            color: color,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            paused ? 'Paused' : 'Enabled',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
             ),
           ),
         ],

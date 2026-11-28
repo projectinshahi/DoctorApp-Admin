@@ -42,6 +42,48 @@ void main() {
     });
   });
 
+  testWidgets('full-access dialog names the student and offers both buttons',
+      (tester) async {
+    final student = AdminStudentModel.fromJson({
+      'id': 7,
+      'name': 'Owner Person',
+      'email': 'owner@clinic.com',
+      'status': 'verified',
+    });
+
+    // A phone-sized window: the dialog must fit with margins, not overflow.
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () =>
+                confirmSetFullAccess(context, student, fullAccess: true),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Grant full access'), findsOneWidget);
+    expect(find.text('owner@clinic.com'), findsOneWidget);
+    expect(find.text('Owner Person'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Cancel'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Give full access'),
+        findsOneWidget);
+
+    // Cancel: nothing is sent and the dialog closes.
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Grant full access'), findsNothing);
+  });
+
   testWidgets('delete stays disabled until the email is typed', (tester) async {
     final student = AdminStudentModel.fromJson(
         {'id': 9, 'name': 'Del Me', 'email': 'del@me.com', 'status': 'verified'});

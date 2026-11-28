@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/theam/theam_dart.dart';
 import '../models/admin_student_model.dart';
 import '../services/admin_student_service.dart';
+import 'confirm_dialog.dart';
 
 /// Blocking and signing out, shared by the student list and the detail screen.
 ///
@@ -22,6 +23,10 @@ import '../services/admin_student_service.dart';
 
 const _blockedColor = Color(0xFFB42318);
 const _unverifiedColor = Color(0xFFFF9F43);
+
+/// The detail screen's premium gold, used for "take something away"
+/// confirms that are not destructive.
+const _cautionColor = Color(0xFFB8860B);
 
 Color statusColor(AdminStudentModel student) {
   switch (student.statusValue) {
@@ -125,34 +130,53 @@ Future<AdminStudentModel?> confirmSetBlocked(
 
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text(blocked ? 'Block $name?' : 'Unblock $name?'),
-      content: Text(
-        blocked
-            ? 'They are signed out of every device immediately and cannot '
-                'sign in again until you unblock them.\n\n'
-                'If they are only locked out after losing a phone, close this '
-                'and use "Sign out all devices" instead.'
-            : 'They can sign in again straight away.\n\n'
-                'Their old session is not restored — blocking invalidated it, '
-                'so they will log in fresh.',
-        style: const TextStyle(fontSize: 13.5, height: 1.45),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          style: FilledButton.styleFrom(
-            backgroundColor: blocked ? _blockedColor : LmsColors.primary,
+    builder: (ctx) => blocked
+        ? LmsConfirmDialog(
+            icon: Icons.block_rounded,
+            accent: _blockedColor,
+            title: 'Block student',
+            identityName: student.name,
+            identityEmail: student.email,
+            points: const [
+              ConfirmPoint(
+                Icons.logout_rounded,
+                'They are signed out of every device immediately.',
+              ),
+              ConfirmPoint(
+                Icons.lock_outline_rounded,
+                'They cannot sign in again until you unblock them.',
+              ),
+            ],
+            callout: const ConfirmCallout(
+              icon: Icons.lightbulb_outline_rounded,
+              text: 'Only locked out after losing a phone? Close this and '
+                  'use "Sign out all devices" instead.',
+            ),
+            confirmLabel: 'Block',
+            confirmIcon: Icons.block_rounded,
+            onConfirm: () => Navigator.pop(ctx, true),
+          )
+        : LmsConfirmDialog(
+            icon: Icons.lock_open_rounded,
+            accent: LmsColors.success,
+            title: 'Unblock student',
+            identityName: student.name,
+            identityEmail: student.email,
+            points: const [
+              ConfirmPoint(
+                Icons.login_rounded,
+                'They can sign in again straight away.',
+              ),
+              ConfirmPoint(
+                Icons.refresh_rounded,
+                'Their old session is not restored — blocking invalidated '
+                    'it, so they will log in fresh.',
+              ),
+            ],
+            confirmLabel: 'Unblock',
+            confirmIcon: Icons.lock_open_rounded,
+            onConfirm: () => Navigator.pop(ctx, true),
           ),
-          child: Text(blocked ? 'Block' : 'Unblock'),
-        ),
-      ],
-    ),
   );
 
   if (confirmed != true || !context.mounted) return null;
@@ -196,25 +220,22 @@ Future<bool> confirmSignOutEverywhere(
 ) async {
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text('Sign out all devices?'),
-      content: const Text(
-        'This clears their sessions so they can sign in on a new device. '
-        'Their account is not blocked and they can sign back in immediately.',
-        style: TextStyle(fontSize: 13.5, height: 1.45),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          style: FilledButton.styleFrom(backgroundColor: LmsColors.primary),
-          child: const Text('Sign out'),
+    builder: (ctx) => LmsConfirmDialog(
+      icon: Icons.logout_rounded,
+      accent: LmsColors.primary,
+      title: 'Sign out all devices',
+      identityName: student.name,
+      identityEmail: student.email,
+      lead: 'This clears their sessions so they can sign in on a new device.',
+      points: const [
+        ConfirmPoint(
+          Icons.verified_user_outlined,
+          'Their account is not blocked and they can sign back in '
+              'immediately.',
         ),
       ],
+      confirmLabel: 'Sign out',
+      onConfirm: () => Navigator.pop(ctx, true),
     ),
   );
 
@@ -260,35 +281,60 @@ Future<bool?> confirmSetFullAccess(
 
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text(fullAccess
-          ? 'Give $name full access?'
-          : 'Remove full access from $name?'),
-      content: Text(
-        fullAccess
-            ? 'This unlocks ALL premium content in every course - lessons, '
-                'videos, quizzes, mock tests and Rapid Recall - without any '
-                'plan or payment. Use it only for owner or staff accounts.\n\n'
-                'It applies on their next request; they stay signed in. A '
-                'blocked account gets nothing from it until unblocked.'
-            : 'They go back to seeing only what their own subscription '
-                'opens. Any plan they bought is untouched.\n\n'
-                'It applies on their next request; they stay signed in.',
-        style: const TextStyle(fontSize: 13.5, height: 1.45),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          style: FilledButton.styleFrom(backgroundColor: LmsColors.primary),
-          child: Text(fullAccess ? 'Give full access' : 'Remove full access'),
-        ),
-      ],
-    ),
+    builder: (ctx) => fullAccess
+        ? LmsConfirmDialog(
+            icon: Icons.workspace_premium_rounded,
+            accent: LmsColors.primary,
+            title: 'Grant full access',
+            identityName: student.name,
+            identityEmail: student.email,
+            lead: 'This unlocks ALL premium content in every course, without '
+                'any plan or payment.',
+            points: const [
+              ConfirmPoint(
+                Icons.lock_open_rounded,
+                'Lessons, videos, quizzes, mock tests and Rapid Recall.',
+              ),
+              ConfirmPoint(
+                Icons.schedule_rounded,
+                'Applies on their next request; they stay signed in.',
+              ),
+              ConfirmPoint(
+                Icons.block_rounded,
+                'A blocked account gets nothing from it until unblocked.',
+              ),
+            ],
+            callout: const ConfirmCallout(
+              icon: Icons.shield_outlined,
+              color: _cautionColor,
+              text: 'Use it only for owner or staff accounts.',
+            ),
+            confirmLabel: 'Give full access',
+            confirmIcon: Icons.workspace_premium_rounded,
+            onConfirm: () => Navigator.pop(ctx, true),
+          )
+        : LmsConfirmDialog(
+            icon: Icons.lock_outline_rounded,
+            accent: _cautionColor,
+            title: 'Remove full access',
+            identityName: student.name,
+            identityEmail: student.email,
+            lead: 'They go back to seeing only what their own subscription '
+                'opens.',
+            points: const [
+              ConfirmPoint(
+                Icons.receipt_long_outlined,
+                'Any plan they bought is untouched.',
+              ),
+              ConfirmPoint(
+                Icons.schedule_rounded,
+                'Applies on their next request; they stay signed in.',
+              ),
+            ],
+            confirmLabel: 'Remove full access',
+            confirmColor: LmsColors.textDark,
+            onConfirm: () => Navigator.pop(ctx, true),
+          ),
   );
 
   if (confirmed != true || !context.mounted) return null;
@@ -373,71 +419,96 @@ class _DeleteStudentDialogState extends State<_DeleteStudentDialog> {
   Widget build(BuildContext context) {
     final email = widget.student.email;
 
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text('Delete ${_nameOf(widget.student)} permanently?'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'This cannot be undone. The account and everything stored '
-              'against it are erased: progress, quiz and test attempts, '
-              'saved items, comments, notifications, sessions and '
-              'subscription records.\n\n'
-              'They are signed out at once. If they sign in with Google '
-              'again later, they get a new, empty account.\n\n'
-              'To stop them using the app without erasing anything, close '
-              'this and block them instead.',
-              style: TextStyle(fontSize: 13.5, height: 1.45),
-            ),
-            const SizedBox(height: 16),
-            Text.rich(
-              TextSpan(
-                style: const TextStyle(fontSize: 13, color: LmsColors.textDark),
-                children: [
-                  const TextSpan(text: 'Type '),
-                  TextSpan(
-                    text: email,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const TextSpan(text: ' to confirm.'),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              keyboardType: TextInputType.emailAddress,
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: email,
-                border: const OutlineInputBorder(),
-              ),
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (_) {
-                if (_matches) Navigator.pop(context, true);
-              },
-            ),
-          ],
+    return LmsConfirmDialog(
+      icon: Icons.warning_amber_rounded,
+      accent: _blockedColor,
+      title: 'Delete student permanently',
+      identityName: widget.student.name,
+      identityEmail: email,
+      lead: 'This cannot be undone.',
+      points: const [
+        ConfirmPoint(
+          Icons.delete_sweep_outlined,
+          'The account and everything stored against it are erased: '
+              'progress, quiz and test attempts, saved items, comments, '
+              'notifications, sessions and subscription records.',
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _matches ? () => Navigator.pop(context, true) : null,
-          style: FilledButton.styleFrom(backgroundColor: _blockedColor),
-          child: const Text('Delete permanently'),
+        ConfirmPoint(
+          Icons.logout_rounded,
+          'They are signed out at once. If they sign in with Google again '
+              'later, they get a new, empty account.',
         ),
       ],
+      callout: const ConfirmCallout(
+        icon: Icons.lightbulb_outline_rounded,
+        text: 'To stop them using the app without erasing anything, close '
+            'this and block them instead.',
+      ),
+      extra: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text.rich(
+            TextSpan(
+              style: const TextStyle(fontSize: 13, color: LmsColors.textDark),
+              children: [
+                const TextSpan(text: 'Type '),
+                TextSpan(
+                  text: email,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const TextSpan(text: ' to confirm.'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            keyboardType: TextInputType.emailAddress,
+            style: const TextStyle(fontSize: 13.5),
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: LmsColors.surface,
+              hintText: email,
+              hintStyle: const TextStyle(color: LmsColors.textGrey),
+              prefixIcon: const Icon(
+                Icons.alternate_email_rounded,
+                size: 18,
+                color: LmsColors.textGrey,
+              ),
+              // Says the match landed before the button lights up.
+              suffixIcon: _matches
+                  ? const Icon(
+                      Icons.check_circle_rounded,
+                      size: 18,
+                      color: _blockedColor,
+                    )
+                  : null,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: LmsColors.border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide:
+                    const BorderSide(color: _blockedColor, width: 1.4),
+              ),
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) {
+              if (_matches) Navigator.pop(context, true);
+            },
+          ),
+        ],
+      ),
+      confirmLabel: 'Delete permanently',
+      confirmIcon: Icons.delete_forever_rounded,
+      onConfirm: _matches ? () => Navigator.pop(context, true) : null,
     );
   }
 }
