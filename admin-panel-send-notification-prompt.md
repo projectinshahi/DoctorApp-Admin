@@ -2,7 +2,7 @@
 
 Add a screen that lets an admin write a push notification and send it to the
 students of one course — or to everyone. The backend is live at
-`https://doctorapp-backend-30gd.onrender.com`; nothing new is needed there.
+`https://doctorapp-backend-4ejp.onrender.com`; nothing new is needed there.
 
 Every request needs the admin token: `Authorization: Bearer <admin token>`.
 
