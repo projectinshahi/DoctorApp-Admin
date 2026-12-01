@@ -10,8 +10,36 @@ import 'rapid_recall_editor_screen.dart';
 import 'recall_scope_picker.dart';
 
 /// Every deck, filtered the same way the API scopes them.
+///
+/// The course page opens it on one topic (and lesson) of one course + exam
+/// type: [scope] is fixed, the scope picker is hidden, and new decks are
+/// filed there. The exam type is NOT sent to the API in that mode - the admin
+/// filter is exact, while students also see decks with no exam type - so
+/// [where] narrows the result the way the student app does.
 class RapidRecallListScreen extends StatefulWidget {
-  const RapidRecallListScreen({super.key});
+  /// Starting filter; with [lockScope] the only one.
+  final RecallScope? scope;
+
+  /// Hides the course / exam type / subject / lesson pickers.
+  final bool lockScope;
+
+  /// Client-side narrowing applied after the API answers.
+  final bool Function(RapidRecall recall)? where;
+
+  /// Replaces the "Rapid Recall" heading.
+  final String? title;
+
+  /// Called after a deck is created, edited, published or deleted.
+  final VoidCallback? onChanged;
+
+  const RapidRecallListScreen({
+    super.key,
+    this.scope,
+    this.lockScope = false,
+    this.where,
+    this.title,
+    this.onChanged,
+  });
 
   @override
   State<RapidRecallListScreen> createState() => _RapidRecallListScreenState();
@@ -21,7 +49,7 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
   final _service = RapidRecallService();
   final _search = TextEditingController();
 
-  RecallScope _scope = const RecallScope();
+  late RecallScope _scope = widget.scope ?? const RecallScope();
   String? _status;
 
   List<RapidRecall> _recalls = const [];
@@ -34,6 +62,8 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
     super.initState();
     _load();
   }
+
+  void _changed() => widget.onChanged?.call();
 
   @override
   void dispose() {
@@ -50,7 +80,7 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
 
     final result = await _service.list(
       courseId: _scope.courseId,
-      courseTypeId: _scope.courseTypeId,
+      courseTypeId: widget.lockScope ? null : _scope.courseTypeId,
       chapterId: _scope.chapterId,
       lessonId: _scope.lessonId,
       status: _status,
@@ -58,9 +88,12 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
     );
     if (!mounted) return;
 
+    final where = widget.where;
     setState(() {
       _isLoading = false;
-      _recalls = result.recalls;
+      _recalls = where == null
+          ? result.recalls
+          : result.recalls.where(where).toList();
       _error = result.isSuccess ? null : result.errorMessage;
     });
   }
@@ -74,10 +107,17 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
     final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => RapidRecallEditorScreen(recallId: id),
+        builder: (_) => RapidRecallEditorScreen(
+          recallId: id,
+          // A new deck lands where the admin is looking.
+          initialScope: widget.lockScope ? _scope : null,
+        ),
       ),
     );
-    if (changed == true) await _load();
+    if (changed == true) {
+      await _load();
+      _changed();
+    }
   }
 
   Future<void> _confirmDelete(RapidRecall recall) async {
@@ -120,6 +160,7 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
           '${result.count} note(s).'),
     ));
     await _load();
+    _changed();
   }
 
   Future<void> _togglePublished(RapidRecall recall) async {
@@ -134,6 +175,7 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
       return;
     }
     await _load();
+    _changed();
   }
 
   @override
@@ -143,15 +185,15 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
       children: [
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Rapid Recall',
-                      style: TextStyle(
+                  Text(widget.title ?? 'Rapid Recall',
+                      style: const TextStyle(
                           fontSize: 18, fontWeight: FontWeight.w800)),
-                  SizedBox(height: 2),
-                  Text(
+                  const SizedBox(height: 2),
+                  const Text(
                     'Decks of revision notes. New decks start as drafts and '
                     'reach students only when published.',
                     style: TextStyle(fontSize: 12.5, color: LmsColors.textGrey),
@@ -186,6 +228,7 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
             _load();
           },
           onSearchChanged: _searchChanged,
+          showScope: !widget.lockScope,
         ),
         const SizedBox(height: 16),
 
@@ -203,7 +246,9 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
           _Empty(
             icon: Icons.style_outlined,
             title: 'No decks here',
-            body: _scope.hasCourse || _status != null
+            body: widget.lockScope && _status == null
+                ? 'Students see nothing here yet. Add the first deck.'
+                : _scope.hasCourse || _status != null
                 ? 'Nothing matches these filters.'
                 : 'Create one to get started.',
             action: TextButton(
@@ -233,6 +278,9 @@ class _FilterCard extends StatelessWidget {
   final ValueChanged<String?> onStatusChanged;
   final ValueChanged<String> onSearchChanged;
 
+  /// False when the course page has already fixed the scope.
+  final bool showScope;
+
   const _FilterCard({
     required this.scope,
     required this.status,
@@ -240,6 +288,7 @@ class _FilterCard extends StatelessWidget {
     required this.onScopeChanged,
     required this.onStatusChanged,
     required this.onSearchChanged,
+    this.showScope = true,
   });
 
   @override
@@ -254,8 +303,10 @@ class _FilterCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          RecallScopePicker(value: scope, onChanged: onScopeChanged),
-          const SizedBox(height: 12),
+          if (showScope) ...[
+            RecallScopePicker(value: scope, onChanged: onScopeChanged),
+            const SizedBox(height: 12),
+          ],
           Wrap(
             spacing: 10,
             runSpacing: 10,

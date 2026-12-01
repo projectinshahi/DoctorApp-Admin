@@ -385,7 +385,7 @@ class _CourseRowState extends State<_CourseRow> {
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _EditCourseDialog(course: course),
+      builder: (_) => EditCourseDialog(course: course),
     );
 
     if (result == true) widget.onChanged();
@@ -764,15 +764,15 @@ class _MetaBadge extends StatelessWidget {
 
 
 // ── Edit Course dialog ────────────────────────────────────────────
-class _EditCourseDialog extends StatefulWidget {
+class EditCourseDialog extends StatefulWidget {
   final CourseListGetModel course;
-  const _EditCourseDialog({required this.course});
+  const EditCourseDialog({super.key, required this.course});
 
   @override
-  State<_EditCourseDialog> createState() => _EditCourseDialogState();
+  State<EditCourseDialog> createState() => _EditCourseDialogState();
 }
 
-class _EditCourseDialogState extends State<_EditCourseDialog> {
+class _EditCourseDialogState extends State<EditCourseDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleController;
   late final TextEditingController _displayOrderController;

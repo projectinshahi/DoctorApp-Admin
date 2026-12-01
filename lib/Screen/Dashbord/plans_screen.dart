@@ -21,7 +21,10 @@ import 'plan_card_editor.dart';
 /// orphans every subscription that referenced it, so Delete sits behind a
 /// confirmation that leads with retiring instead.
 class PlansScreen extends StatefulWidget {
-  const PlansScreen({super.key});
+  /// Course page Settings: the plans of this one course, no course rail.
+  final CourseListGetModel? course;
+
+  const PlansScreen({super.key, this.course});
 
   @override
   State<PlansScreen> createState() => _PlansScreenState();
@@ -38,6 +41,13 @@ class _PlansScreenState extends State<PlansScreen> {
   @override
   void initState() {
     super.initState();
+    final fixed = widget.course;
+    if (fixed != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _select(fixed.id);
+      });
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final provider = context.read<CourseListGetProvider>();
@@ -183,8 +193,9 @@ class _PlansScreenState extends State<PlansScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<CourseListGetProvider>();
-    final course = _courseOf(provider.courses);
+    final fixed = widget.course;
+    final provider = fixed == null ? context.watch<CourseListGetProvider>() : null;
+    final course = fixed ?? _courseOf(provider!.courses);
 
     return SingleChildScrollView(
       child: Column(
@@ -192,18 +203,20 @@ class _PlansScreenState extends State<PlansScreen> {
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Plans',
+                    const Text('Plans',
                         style: TextStyle(
                             fontSize: 18, fontWeight: FontWeight.w800)),
-                    SizedBox(height: 4),
+                    const SizedBox(height: 4),
                     Text(
-                      'Pick a course to see and manage the plans that sell it.',
-                      style:
-                          TextStyle(fontSize: 12.5, color: LmsColors.textGrey),
+                      fixed == null
+                          ? 'Pick a course to see and manage the plans that sell it.'
+                          : 'The plans students buy to unlock this course.',
+                      style: const TextStyle(
+                          fontSize: 12.5, color: LmsColors.textGrey),
                     ),
                   ],
                 ),
@@ -217,8 +230,10 @@ class _PlansScreenState extends State<PlansScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          _coursePicker(provider),
-          const SizedBox(height: 18),
+          if (provider != null) ...[
+            _coursePicker(provider),
+            const SizedBox(height: 18),
+          ],
           if (course != null) _coursePanel(course),
           const SizedBox(height: 24),
         ],

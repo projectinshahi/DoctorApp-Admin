@@ -6,16 +6,18 @@ import 'package:provider/provider.dart';
 
 import '../../core/const/responsive_const.dart';
 import '../../core/theam/theam_dart.dart';
+import '../../models/course_get_model.dart';
 import '../../provider/admin_student_provider.dart';
-import '../QuestionBank/course_quiz_screen.dart';
 import '../../provider/course_get_provider.dart';
-import 'course_list_screen.dart';
+import '../../provider/course_provider.dart';
+import '../Content/course_page.dart';
+import '../Content/content_widgets.dart';
+import '../Content/sidebar_course_list.dart';
+import '../../widget/shimmer_loading.dart';
+import 'add_course_screen.dart';
 import 'dashboard_overview.dart';
-import '../RapidRecall/rapid_recall_list_screen.dart';
 import 'comment_moderation_screen.dart';
-import 'lesson_video_screen.dart';
 import 'plans_screen.dart';
-import '../Test/test_folder_browser_screen.dart';
 import '../Login/Login_screen.dart';
 import '../../core/const/local_storegae.dart';
 import '../../services/admin_account_service.dart';
@@ -45,18 +47,19 @@ class AdminDashboardScreen extends StatefulWidget {
   State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
 }
 
+/// [_selected] for the "Add course" page. A course page is [_coursePrefix]
+/// plus the course id, so no course title can collide with a section name.
+const String _addCourse = "Add course";
+const String _coursePrefix = "course:";
+
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   String _selected = "Dashboard";
 
+  /// The "content" group has no fixed items: it lists the courses themselves
+  /// (see [SidebarCourseList]), the way the student app starts from a course.
   static const List<NavSection> _sections = [
     NavSection("overview", [NavItem(Icons.grid_view_rounded, "Dashboard")]),
-    NavSection("content", [
-      NavItem(Icons.menu_book_outlined, "Courses"),
-      NavItem(Icons.videocam_outlined, "Videos"),
-      NavItem(Icons.help_outline_rounded, "Question Bank"),
-      NavItem(Icons.style_outlined, "Rapid Recall"),
-      NavItem(Icons.fact_check_outlined, "Tests"),
-    ]),
+    NavSection("content", []),
     NavSection("people", [
       NavItem(Icons.people_outline_rounded, "Students"),
       NavItem(Icons.chat_bubble_outline_rounded, "Comments"),
@@ -65,6 +68,34 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       NavItem(Icons.sell_outlined, "Plans"),
     ]),
   ];
+
+  /// The sidebar's course list. Its own instance, so the screens that reload
+  /// the global course list with filters never reshuffle the sidebar.
+  final CourseListGetProvider _courses = CourseListGetProvider();
+
+  Future<void> _refreshCourses() => _courses.fetchCourses(limit: 100);
+
+  void _onCoursesChanged() {
+    if (mounted) setState(() {});
+  }
+
+  int? get _selectedCourseId => _selected.startsWith(_coursePrefix)
+      ? int.tryParse(_selected.substring(_coursePrefix.length))
+      : null;
+
+  CourseListGetModel? get _selectedCourse {
+    final id = _selectedCourseId;
+    if (id == null) return null;
+    for (final c in _courses.courses) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  /// What the top bar says: the course title on a course page.
+  String get _title => _selectedCourseId != null
+      ? (_selectedCourse?.title ?? 'Course')
+      : _selected;
 
   /// New or reported comments the moderator has not seen. Drives the red dot.
   int _reportedComments = 0;
@@ -81,12 +112,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   @override
   void dispose() {
     _badgeTimer?.cancel();
+    _courses.removeListener(_onCoursesChanged);
+    _courses.dispose();
     super.dispose();
   }
 
   @override
   void initState() {
     super.initState();
+    // The sidebar and the top bar title read the course list.
+    _courses.addListener(_onCoursesChanged);
+    _refreshCourses();
     _refreshBadge();
     // Slow on purpose: a moderation queue is not a chat, and a tighter poll
     // would cost a request a minute for a number that rarely moves.
@@ -192,7 +228,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               elevation: 0,
               foregroundColor: LmsColors.textDark,
               title: Text(
-                _selected,
+                _title,
                 style: const TextStyle(
                   fontWeight: FontWeight.w800,
                   color: LmsColors.textDark,
@@ -206,6 +242,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 selected: _selected,
                 sections: _sections,
                 onSelect: _selectNav,
+                courseList: _courseList(),
                 badges: {"Comments": _reportedComments},
               ),
             )
@@ -217,6 +254,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               selected: _selected,
               sections: _sections,
               onSelect: _selectNav,
+              courseList: _courseList(),
               badges: {"Comments": _reportedComments},
             ),
           Expanded(
@@ -241,7 +279,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       vertical: 20,
                     ),
                     child: _TopBar(
-                      title: _selected,
+                      title: _title,
                       onAccountAction: _onAccountAction,
                     ),
                   ),
@@ -278,30 +316,39 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Widget _buildMainContent() {
-    switch (_selected) {
-      case "Courses":
-        return const CourseListScreen();
-      case "Videos":
-        return ChangeNotifierProvider(
-          create: (_) => CourseListGetProvider(),
-          child: const LessonVideoScreen(),
+    if (_selected == _addCourse) {
+      return CourseListAddForm(onCreated: _onCourseCreated);
+    }
+
+    final courseId = _selectedCourseId;
+    if (courseId != null) {
+      final course = _selectedCourse;
+      if (course == null) {
+        if (_courses.isLoadingCourses) {
+          return const ShimmerListSkeleton(rowCount: 4, padding: EdgeInsets.zero);
+        }
+        return ContentNotice(
+          icon: Icons.menu_book_outlined,
+          text: 'This course is no longer available.',
+          action: TextButton(
+            onPressed: () => _selectNav("Dashboard"),
+            child: const Text('Back to dashboard'),
+          ),
         );
-      case "Rapid Recall":
-        return const RapidRecallListScreen();
+      }
+      return CoursePage(
+        key: ValueKey('course-$courseId'),
+        course: course,
+        onCourseChanged: _refreshCourses,
+        onCourseDeleted: _onCourseDeleted,
+      );
+    }
+
+    switch (_selected) {
       case "Plans":
         return ChangeNotifierProvider(
           create: (_) => CourseListGetProvider(),
           child: const PlansScreen(),
-        );
-      case "Tests":
-        return ChangeNotifierProvider(
-          create: (_) => CourseListGetProvider(),
-          child: const TestFolderBrowserScreen(),
-        );
-      case "Question Bank":
-        return ChangeNotifierProvider(
-          create: (_) => CourseListGetProvider(),
-          child: const CourseQuizScreen(),
         );
       case "Comments":
         return const CommentModerationScreen();
@@ -321,13 +368,44 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         );
     }
   }
+
+  /// The sidebar's "content" group.
+  Widget _courseList() => SidebarCourseList(
+        courses: _courses.courses,
+        isLoading: _courses.isLoadingCourses,
+        error: _courses.coursesErrorMessage,
+        selectedCourseId: _selectedCourseId,
+        addSelected: _selected == _addCourse,
+        onSelect: (course) => _selectNav('$_coursePrefix${course.id}'),
+        onAdd: () => _selectNav(_addCourse),
+        onRetry: _refreshCourses,
+      );
+
+  /// Reuses the old course list's create form; the new course opens straight
+  /// away, as the next thing the admin does is give it exam types.
+  Future<void> _onCourseCreated() async {
+    final createdId = context.read<CourseProvider>().createdCourse?.id;
+    await _refreshCourses();
+    if (!mounted) return;
+    setState(() {
+      _selected = createdId != null ? '$_coursePrefix$createdId' : "Dashboard";
+    });
+  }
+
+  Future<void> _onCourseDeleted() async {
+    setState(() => _selected = "Dashboard");
+    await _refreshCourses();
+  }
 }
 
-// ── Sidebar (unchanged) ─────────────────────────────────────────────
+// ── Sidebar ─────────────────────────────────────────────────────────
 class _Sidebar extends StatelessWidget {
   final String selected;
   final List<NavSection> sections;
   final ValueChanged<String> onSelect;
+
+  /// Drawn in place of the "content" section's items: the course list.
+  final Widget courseList;
 
   /// Red-dot counts by nav label. Absent or zero means no dot.
   final Map<String, int> badges;
@@ -336,6 +414,7 @@ class _Sidebar extends StatelessWidget {
     required this.selected,
     required this.sections,
     required this.onSelect,
+    required this.courseList,
     this.badges = const {},
   });
 
@@ -393,6 +472,7 @@ class _Sidebar extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (section.title == "content") courseList,
                 for (final item in section.items)
                   _NavTile(
                     item: item,

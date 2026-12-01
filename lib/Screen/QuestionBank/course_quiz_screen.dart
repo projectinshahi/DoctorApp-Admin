@@ -9,8 +9,12 @@ import '../../models/quiz_model.dart';
 import '../../provider/course_get_provider.dart';
 import '../../services/chapter_services.dart';
 import '../../services/course_details_service.dart';
+import '../../models/lesson_model.dart';
+import '../../services/lesson_services.dart' show LessonType;
 import '../../services/quiz_service.dart';
 import '../../widget/shimmer_loading.dart';
+import '../Content/content_widgets.dart';
+import '../Dashbord/course_details/course_content_actions.dart';
 import 'quiz_questions_screen.dart';
 
 /// Quizzes belonging to one course and one exam type.
@@ -20,20 +24,47 @@ import 'quiz_questions_screen.dart';
 /// chapters are read (they arrive with their lessons nested) and the quiz list
 /// is matched against those lesson ids. Nothing here walks the tree a second
 /// time.
+///
+/// Opened from a course page (Course › Exam type › QBank) it is given the
+/// course and exam type and browses the way the student app's QBank tab
+/// does: Topics (chapters with MCQ lessons) › Subjects (the quiz lessons in
+/// one topic) › the quiz's questions - with add / edit / delete at each level.
 class CourseQuizScreen extends StatefulWidget {
-  const CourseQuizScreen({super.key});
+  /// Course page mode: both set, the rails are hidden.
+  final int? courseId;
+  final int? courseTypeId;
+
+  /// Reports the levels below "QBank" for the course page breadcrumb.
+  final ContentPathChanged? onPath;
+
+  /// Called after a topic or subject is added, edited or deleted.
+  final VoidCallback? onChanged;
+
+  const CourseQuizScreen({
+    super.key,
+    this.courseId,
+    this.courseTypeId,
+    this.onPath,
+    this.onChanged,
+  });
 
   @override
   State<CourseQuizScreen> createState() => _CourseQuizScreenState();
 }
 
-class _CourseQuizScreenState extends State<CourseQuizScreen> {
+class _CourseQuizScreenState extends State<CourseQuizScreen>
+    with CourseContentActions<CourseQuizScreen> {
   final _courseDetails = CourseDetailsService();
   final _chapterService = ChapterService();
   final _quizService = QuizService();
 
+  bool get _pageMode => widget.courseId != null && widget.courseTypeId != null;
+
   int? _courseId;
   int? _courseTypeId;
+
+  /// Course page mode: the topic (chapter) whose subjects are open.
+  int? _openChapterId;
 
   List<CourseTypeSummary> _types = const [];
   bool _isLoadingTypes = false;
@@ -47,6 +78,13 @@ class _CourseQuizScreenState extends State<CourseQuizScreen> {
   @override
   void initState() {
     super.initState();
+    if (_pageMode) {
+      _courseId = widget.courseId;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _selectType(widget.courseTypeId!);
+      });
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final provider = context.read<CourseListGetProvider>();
@@ -154,8 +192,257 @@ class _CourseQuizScreenState extends State<CourseQuizScreen> {
     return '';
   }
 
+  // ── Course page mode ─────────────────────────────────────────────────
+
+  @override
+  int get contentCourseId => _courseId ?? 0;
+
+  @override
+  Future<void> refreshContent() async {
+    final typeId = _courseTypeId;
+    if (typeId != null) await _selectType(typeId);
+    // The open topic was just deleted: back to the topic list.
+    if (mounted && _openChapterId != null && _openChapter == null) {
+      _openTopic(null);
+    }
+    widget.onChanged?.call();
+  }
+
+  /// Quiz lessons are what the student app lists as a topic's subjects.
+  static List<Lesson> _quizLessons(ChapterSummary chapter) =>
+      chapter.lessons.where((l) => l.type == 'quiz').toList();
+
+  ChapterSummary? get _openChapter {
+    for (final c in _chapters) {
+      if (c.id == _openChapterId) return c;
+    }
+    return null;
+  }
+
+  Quiz? _quizOf(Lesson lesson) {
+    for (final q in _quizzes) {
+      if (q.linkedLessonId == lesson.id) return q;
+    }
+    return null;
+  }
+
+  void _openTopic(ChapterSummary? chapter) {
+    setState(() => _openChapterId = chapter?.id);
+    widget.onPath?.call([
+      if (chapter != null) ContentCrumb(chapter.title),
+    ]);
+  }
+
+  void _openQuestions(Quiz quiz) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => QuizQuestionsScreen(quiz: quiz)),
+    );
+  }
+
+  Widget _scopedBody() {
+    final chapter = _openChapter;
+    final typeId = _courseTypeId!;
+
+    final Widget body;
+    if (_isLoading && _chapters.isEmpty) {
+      body = const ShimmerListSkeleton(rowCount: 4, padding: EdgeInsets.zero);
+    } else if (_error != null) {
+      body = ContentNotice(
+        icon: Icons.error_outline_rounded,
+        color: LmsColors.error,
+        text: _error!,
+        action: TextButton(
+            onPressed: () => _selectType(typeId), child: const Text('Retry')),
+      );
+    } else if (chapter == null) {
+      body = _topicsList(typeId);
+    } else {
+      body = _subjectsList(chapter);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ContentLevelHeader(
+          title: chapter == null ? 'Topics' : chapter.title,
+          subtitle: chapter == null
+              ? 'What students see when they open QBank. A topic with no MCQ '
+                  'subject is hidden from them.'
+              : 'The MCQ subjects in this topic. Tap one to see its questions.',
+          action: chapter == null
+              ? ContentAddButton(
+                  label: 'Add topic',
+                  onPressed: () => openAddChapterSheet(
+                    courseTypeId: typeId,
+                    displayOrder: _chapters.length,
+                  ),
+                )
+              : ContentAddButton(
+                  label: 'Add MCQ subject',
+                  onPressed: () => openAddLessonSheet(
+                    chapterId: chapter.id,
+                    displayOrder: chapter.lessons.length,
+                    initialType: LessonType.quiz,
+                  ),
+                ),
+        ),
+        const SizedBox(height: 16),
+        body,
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  Widget _topicsList(int typeId) {
+    if (_chapters.isEmpty) {
+      return ContentNotice(
+        icon: Icons.menu_book_outlined,
+        text: 'No topics on this exam type yet. Add one, then add MCQ '
+            'subjects to it.',
+        action: TextButton(
+          onPressed: () =>
+              openAddChapterSheet(courseTypeId: typeId, displayOrder: 0),
+          child: const Text('Add topic'),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        for (final chapter in _chapters)
+          Builder(builder: (context) {
+            final count = _quizLessons(chapter).length;
+            return ContentRowTile(
+              icon: Icons.menu_book_rounded,
+              title: chapter.title,
+              subtitle: count == 0
+                  ? 'No MCQ subjects yet'
+                  : '$count ${count == 1 ? 'Subject' : 'Subjects'}',
+              muted: count == 0,
+              tags: [
+                if (count == 0)
+                  const ContentTag('HIDDEN FROM STUDENTS'),
+              ],
+              onTap: () => _openTopic(chapter),
+              trailing: PopupMenuButton<String>(
+                tooltip: 'Topic actions',
+                icon: const Icon(Icons.more_vert_rounded,
+                    size: 20, color: LmsColors.textGrey),
+                onSelected: (value) {
+                  if (value == 'edit') {
+                    openEditChapterSheet(
+                      courseTypeId: typeId,
+                      chapterId: chapter.id,
+                      title: chapter.title,
+                    );
+                  } else if (value == 'delete') {
+                    confirmDeleteChapter(
+                      courseTypeId: typeId,
+                      chapterId: chapter.id,
+                      title: chapter.title,
+                    );
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Rename topic')),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text('Delete topic',
+                        style: TextStyle(color: LmsColors.error)),
+                  ),
+                ],
+              ),
+            );
+          }),
+      ],
+    );
+  }
+
+  Widget _subjectsList(ChapterSummary chapter) {
+    final subjects = _quizLessons(chapter);
+    if (subjects.isEmpty) {
+      return ContentNotice(
+        icon: Icons.quiz_outlined,
+        text: 'No MCQ subjects in this topic yet, so students do not see it.',
+        action: TextButton(
+          onPressed: () => openAddLessonSheet(
+            chapterId: chapter.id,
+            displayOrder: chapter.lessons.length,
+            initialType: LessonType.quiz,
+          ),
+          child: const Text('Add MCQ subject'),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final lesson in subjects)
+          Builder(builder: (context) {
+            final quiz = _quizOf(lesson);
+            final menu = PopupMenuButton<String>(
+              tooltip: 'Subject actions',
+              icon: const Icon(Icons.more_vert_rounded,
+                  size: 20, color: LmsColors.textGrey),
+              onSelected: (value) {
+                switch (value) {
+                  case 'questions':
+                    if (quiz != null) _openQuestions(quiz);
+                  case 'edit':
+                    openEditLessonSheet(
+                        chapterId: chapter.id, lessonId: lesson.id);
+                  case 'delete':
+                    confirmDeleteLesson(
+                      chapterId: chapter.id,
+                      lessonId: lesson.id,
+                      title: lesson.title,
+                    );
+                }
+              },
+              itemBuilder: (_) => [
+                if (quiz != null)
+                  const PopupMenuItem(
+                      value: 'questions', child: Text('Questions')),
+                const PopupMenuItem(
+                    value: 'edit', child: Text('Edit subject (lesson)')),
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Delete subject',
+                      style: TextStyle(color: LmsColors.error)),
+                ),
+              ],
+            );
+            final statusTag = ContentTag.forStatus(lesson.status);
+
+            if (quiz == null) {
+              return ContentRowTile(
+                icon: Icons.quiz_outlined,
+                title: lesson.title,
+                subtitle: 'No quiz attached yet - edit the subject to pick one.',
+                muted: true,
+                tags: [?statusTag],
+                trailing: menu,
+                onTap: () => openEditLessonSheet(
+                    chapterId: chapter.id, lessonId: lesson.id),
+              );
+            }
+            return _QuizRow(
+              quiz: quiz,
+              lessonTitle: lesson.title,
+              statusTag: statusTag,
+              actions: menu,
+              onTap: () => _openQuestions(quiz),
+            );
+          }),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_pageMode) return _scopedBody();
     final courseProvider = context.watch<CourseListGetProvider>();
     final scoped = _scoped;
 
@@ -344,10 +631,16 @@ class _QuizRow extends StatelessWidget {
   final String? lessonTitle;
   final VoidCallback onTap;
 
+  /// Course page mode: the lesson's draft tag and the admin menu.
+  final Widget? statusTag;
+  final Widget? actions;
+
   const _QuizRow({
     required this.quiz,
     required this.lessonTitle,
     required this.onTap,
+    this.statusTag,
+    this.actions,
   });
 
   @override
@@ -386,6 +679,11 @@ class _QuizRow extends StatelessWidget {
                 const SizedBox(width: 6),
                 const _Tag('UNDERFILLED', Color(0xFFB8860B)),
               ],
+              if (statusTag != null) ...[
+                const SizedBox(width: 6),
+                statusTag!,
+              ],
+              ?actions,
             ],
           ),
           const SizedBox(height: 7),

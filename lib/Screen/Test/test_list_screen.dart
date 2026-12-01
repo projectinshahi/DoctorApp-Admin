@@ -50,6 +50,17 @@ class TestListScreen extends StatefulWidget {
   /// Replaces the "Tests" heading (e.g. the folder name).
   final String? title;
 
+  /// Course page mode: the course and exam type are already chosen (the admin
+  /// navigated Course > Exam type > Tests), so both rails are hidden and the
+  /// list opens on that pair. Set both or neither; ignored with a [scope].
+  final int? courseId;
+  final int? courseTypeId;
+  final String? courseTitle;
+
+  /// Every exam type of [courseId], drafts included, for the wizard and the
+  /// edit form. The course-types endpoint only returns published ones.
+  final List<CourseTypeSummary>? courseTypes;
+
   const TestListScreen({
     super.key,
     this.scope,
@@ -57,6 +68,10 @@ class TestListScreen extends StatefulWidget {
     this.folderTree,
     this.onTestsChanged,
     this.title,
+    this.courseId,
+    this.courseTypeId,
+    this.courseTitle,
+    this.courseTypes,
   });
 
   @override
@@ -76,6 +91,10 @@ class _TestListScreenState extends State<TestListScreen>
   /// In folder mode the course rail is a filter and starts on "All courses".
   bool get _folderMode => widget.scope != null;
 
+  /// Opened from a course page on one course + exam type: no rails.
+  bool get _fixedMode =>
+      !_folderMode && widget.courseId != null && widget.courseTypeId != null;
+
   int? _courseId;
   int? _courseTypeId;
 
@@ -87,9 +106,25 @@ class _TestListScreenState extends State<TestListScreen>
   bool _isLoading = false;
   String? _error;
 
+  /// Fixed mode has no folder browser around it, so the tree for "Move to
+  /// folder" and the wizard's folder field is read here instead.
+  TestFolderTree? _ownTree;
+  TestFolderTree? get _folderTree => widget.folderTree ?? _ownTree;
+
   @override
   void initState() {
     super.initState();
+    if (_fixedMode) {
+      _courseId = widget.courseId;
+      _courseTypeId = widget.courseTypeId;
+      _types = widget.courseTypes ?? [];
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _loadTests();
+        _loadFolderTree();
+      });
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final provider = context.read<CourseListGetProvider>();
@@ -108,6 +143,15 @@ class _TestListScreenState extends State<TestListScreen>
   void dispose() {
     _tabs.dispose();
     super.dispose();
+  }
+
+  /// Best effort: without the tree the list still works, only "Move" and the
+  /// wizard's folder field are left out.
+  Future<void> _loadFolderTree() async {
+    if (widget.folderTree != null) return;
+    final result = await _folderService.listFolders();
+    if (!mounted || result.tree == null) return;
+    setState(() => _ownTree = result.tree);
   }
 
   Future<void> _selectCourse(int courseId) async {
@@ -164,6 +208,7 @@ class _TestListScreenState extends State<TestListScreen>
   }
 
   String _courseTitleOf(int courseId) {
+    if (_fixedMode && courseId == widget.courseId) return widget.courseTitle ?? '';
     for (final c in context.read<CourseListGetProvider>().courses) {
       if (c.id == courseId) return c.title;
     }
@@ -171,7 +216,7 @@ class _TestListScreenState extends State<TestListScreen>
   }
 
   Future<void> _moveTest(AdminTest test) async {
-    final tree = widget.folderTree;
+    final tree = _folderTree;
     if (tree == null) return;
     final picked = await showTestFolderPicker(
       context,
@@ -211,14 +256,22 @@ class _TestListScreenState extends State<TestListScreen>
 
     final result = await _service.listTests(
       courseId: _courseId,
-      courseTypeId: _courseTypeId,
+      // Fixed mode lists what a student on this exam type is offered: its own
+      // papers AND the course-wide ones (no exam type). The admin filter is
+      // exact, so the whole course is read and narrowed here.
+      courseTypeId: _fixedMode ? null : _courseTypeId,
       folderId: widget.scope?.queryValue,
     );
     if (!mounted) return;
     setState(() {
       _isLoading = false;
       if (result.isSuccess) {
-        _tests = result.tests;
+        _tests = _fixedMode
+            ? result.tests
+                .where((t) =>
+                    t.courseTypeId == null || t.courseTypeId == _courseTypeId)
+                .toList()
+            : result.tests;
       } else {
         _error = result.errorMessage;
       }
@@ -245,7 +298,7 @@ class _TestListScreenState extends State<TestListScreen>
           initialCourseTypeId: test == null ? _courseTypeId : null,
           existing: test,
           startAt: startAt,
-          folderTree: widget.folderTree,
+          folderTree: _folderTree,
           initialFolderId: widget.scope?.folderIdForNewTests,
         ),
       ),
@@ -416,7 +469,9 @@ class _TestListScreenState extends State<TestListScreen>
 
   @override
   Widget build(BuildContext context) {
-    final courseProvider = context.watch<CourseListGetProvider>();
+    // Fixed mode shows no course rail, so it does not depend on the list.
+    final courseProvider =
+        _fixedMode ? null : context.watch<CourseListGetProvider>();
 
     return SingleChildScrollView(
       child: Column(
@@ -440,7 +495,11 @@ class _TestListScreenState extends State<TestListScreen>
                       _folderMode
                           ? 'Pick a course and exam type to add a test here. '
                               'The course rail only filters this list.'
-                          : 'Fixed papers uploaded as CSV, one set per exam type. '
+                          : _fixedMode
+                              ? 'The papers students on this exam type see in '
+                                  'their Tests tab. Drafts stay hidden until '
+                                  'published.'
+                              : 'Fixed papers uploaded as CSV, one set per exam type. '
                               'Every student sits the same questions, timed by the server.',
                       style: const TextStyle(fontSize: 12.5, color: LmsColors.textGrey),
                     ),
@@ -466,12 +525,14 @@ class _TestListScreenState extends State<TestListScreen>
           ),
           const SizedBox(height: 18),
 
-          _coursePicker(courseProvider),
-          if (_courseId != null) ...[
-            const SizedBox(height: 14),
-            _typePicker(),
+          if (courseProvider != null) ...[
+            _coursePicker(courseProvider),
+            if (_courseId != null) ...[
+              const SizedBox(height: 14),
+              _typePicker(),
+            ],
+            const SizedBox(height: 18),
           ],
-          const SizedBox(height: 18),
 
           TabBar(
             controller: _tabs,
@@ -565,7 +626,7 @@ class _TestListScreenState extends State<TestListScreen>
               onEdit: () => _openEdit(test),
               onQuestions: () => _openResults(test),
               onMove:
-                  widget.folderTree == null ? null : () => _moveTest(test),
+                  _folderTree == null ? null : () => _moveTest(test),
               // In the "all tests" view the folder is the one thing a row
               // cannot tell from where it is.
               folderLabel: widget.scope is AllTestsScope

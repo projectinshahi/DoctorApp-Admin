@@ -17,7 +17,11 @@ class RapidRecallEditorScreen extends StatefulWidget {
   /// Null creates a new deck.
   final int? recallId;
 
-  const RapidRecallEditorScreen({super.key, this.recallId});
+  /// Where a NEW deck is filed when the editor opens - the course page passes
+  /// the course, exam type and topic the admin is browsing. Still editable.
+  final RecallScope? initialScope;
+
+  const RapidRecallEditorScreen({super.key, this.recallId, this.initialScope});
 
   @override
   State<RapidRecallEditorScreen> createState() =>
@@ -55,6 +59,7 @@ class _RapidRecallEditorScreenState extends State<RapidRecallEditorScreen> {
   @override
   void initState() {
     super.initState();
+    if (_isNew && widget.initialScope != null) _scope = widget.initialScope!;
     if (!_isNew) _load();
   }
 
