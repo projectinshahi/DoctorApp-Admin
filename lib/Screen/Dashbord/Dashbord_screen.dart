@@ -15,7 +15,7 @@ import '../RapidRecall/rapid_recall_list_screen.dart';
 import 'comment_moderation_screen.dart';
 import 'lesson_video_screen.dart';
 import 'plans_screen.dart';
-import '../Test/test_list_screen.dart';
+import '../Test/test_folder_browser_screen.dart';
 import '../Login/Login_screen.dart';
 import '../../core/const/local_storegae.dart';
 import '../../services/admin_account_service.dart';
@@ -296,7 +296,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case "Tests":
         return ChangeNotifierProvider(
           create: (_) => CourseListGetProvider(),
-          child: const TestListScreen(),
+          child: const TestFolderBrowserScreen(),
         );
       case "Question Bank":
         return ChangeNotifierProvider(

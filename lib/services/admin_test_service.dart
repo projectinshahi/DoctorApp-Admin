@@ -301,7 +301,7 @@ class TestListResult {
 
 /// The Test admin API.
 ///
-/// LIST     GET    /api/admin/tests?courseId=&courseTypeId=
+/// LIST     GET    /api/admin/tests?courseId=&courseTypeId=&folderId=(id or none)
 /// CREATE   POST   /api/admin/courses/:courseId/tests   (courseTypeId in body)
 /// UPLOAD   POST   /api/admin/tests/:id/questions/upload   (multipart, field "file")
 /// PREVIEW  GET    /api/admin/tests/:id/preview
@@ -396,7 +396,13 @@ class AdminTestService {
     return raw is Map<String, dynamic> ? AdminTest.fromJson(raw) : null;
   }
 
-  Future<TestListResult> listTests({int? courseId, int? courseTypeId}) async {
+  /// [folderId] is the raw query value: a folder id, or `none` for unfiled
+  /// tests. Null = every folder.
+  Future<TestListResult> listTests({
+    int? courseId,
+    int? courseTypeId,
+    String? folderId,
+  }) async {
     final token = await _token();
     if (token == null) return TestListResult.failure('Session expired. Please log in again.');
 
@@ -404,6 +410,7 @@ class AdminTestService {
       queryParameters: {
         if (courseId != null) 'courseId': '$courseId',
         if (courseTypeId != null) 'courseTypeId': '$courseTypeId',
+        'folderId': ?folderId,
       },
     );
 

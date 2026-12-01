@@ -5,12 +5,15 @@ import '../../core/theam/theam_dart.dart';
 import '../../models/admin_test_model.dart';
 import '../../models/course_get_model.dart';
 import '../../models/course_types_model.dart';
+import '../../models/test_folder_model.dart';
 import '../../provider/course_get_provider.dart';
 import '../../services/admin_test_service.dart';
 import '../../services/course_details_service.dart';
+import '../../services/test_folder_service.dart';
 import '../../widget/shimmer_loading.dart';
 import 'edit_test_sheet.dart';
 import 'test_attempts_tab.dart';
+import 'test_folder_picker.dart';
 import 'test_results_screen.dart';
 import 'test_wizard_screen.dart';
 
@@ -24,8 +27,37 @@ import 'test_wizard_screen.dart';
 /// `readyToPublish` and nothing else. Inferring it client-side - "it has
 /// questions so it must be ready" - would drift from the server's own rules
 /// the moment those rules changed.
+///
+/// Inside the Tests folder browser it is given a [scope] (one folder, the
+/// unfiled tests, or every test) and lists only that scope's papers; the
+/// course rail then gains an "All courses" chip, since one exam folder can
+/// hold papers from several courses. Without a scope it behaves exactly as it
+/// did before folders existed.
 class TestListScreen extends StatefulWidget {
-  const TestListScreen({super.key});
+  /// Which tests to list. Null = the original, course-first screen.
+  final TestFolderScope? scope;
+
+  /// Shown above everything else (the browser's breadcrumb and sub-folders).
+  final Widget? header;
+
+  /// The folder tree, for "Move to folder" and the wizard's folder field.
+  final TestFolderTree? folderTree;
+
+  /// Called after a test is created, moved or deleted, so folder counts can
+  /// be refreshed.
+  final VoidCallback? onTestsChanged;
+
+  /// Replaces the "Tests" heading (e.g. the folder name).
+  final String? title;
+
+  const TestListScreen({
+    super.key,
+    this.scope,
+    this.header,
+    this.folderTree,
+    this.onTestsChanged,
+    this.title,
+  });
 
   @override
   State<TestListScreen> createState() => _TestListScreenState();
@@ -39,6 +71,10 @@ class _TestListScreenState extends State<TestListScreen>
 
   final _service = AdminTestService();
   final _courseDetails = CourseDetailsService();
+  final _folderService = TestFolderService();
+
+  /// In folder mode the course rail is a filter and starts on "All courses".
+  bool get _folderMode => widget.scope != null;
 
   int? _courseId;
   int? _courseTypeId;
@@ -57,8 +93,12 @@ class _TestListScreenState extends State<TestListScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final provider = context.read<CourseListGetProvider>();
+      if (_folderMode) _loadTests();
       await provider.fetchCourses(limit: 100);
-      if (mounted && provider.courses.isNotEmpty && _courseId == null) {
+      if (mounted &&
+          !_folderMode &&
+          provider.courses.isNotEmpty &&
+          _courseId == null) {
         _selectCourse(provider.courses.first.id);
       }
     });
@@ -100,13 +140,70 @@ class _TestListScreenState extends State<TestListScreen>
     }
   }
 
+  /// Folder mode: back to every course.
+  Future<void> _selectAllCourses() async {
+    setState(() {
+      _courseId = null;
+      _courseTypeId = null;
+      _types = [];
+      _typeError = null;
+    });
+    await _loadTests();
+  }
+
+  /// Exam types of [courseId]: the loaded ones when it is the selected course,
+  /// otherwise fetched (a folder can list papers from any course, and the
+  /// edit forms need that course's types).
+  Future<List<CourseTypeSummary>> _typesFor(int courseId) async {
+    if (courseId == _courseId) return _types;
+    try {
+      return (await _courseDetails.fetchCourseTypes(courseId)).courseTypes;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  String _courseTitleOf(int courseId) {
+    for (final c in context.read<CourseListGetProvider>().courses) {
+      if (c.id == courseId) return c.title;
+    }
+    return '';
+  }
+
+  Future<void> _moveTest(AdminTest test) async {
+    final tree = widget.folderTree;
+    if (tree == null) return;
+    final picked = await showTestFolderPicker(
+      context,
+      tree: tree,
+      currentFolderId: test.folderId,
+      title: 'Move "${test.title}" to',
+    );
+    if (picked == null || !mounted || picked.folderId == test.folderId) return;
+
+    final result = await _folderService.moveTest(test.id, picked.folderId);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.isSuccess
+            ? 'Moved to ${tree.label(picked.folderId)}.'
+            : result.errorMessage ?? 'Could not move the test'),
+        backgroundColor: result.isSuccess ? null : LmsColors.error,
+      ),
+    );
+    if (result.isSuccess) {
+      await _loadTests();
+      widget.onTestsChanged?.call();
+    }
+  }
+
   Future<void> _selectType(int? courseTypeId) async {
     setState(() => _courseTypeId = courseTypeId);
     await _loadTests();
   }
 
   Future<void> _loadTests() async {
-    if (_courseId == null) return;
+    if (_courseId == null && !_folderMode) return;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -115,6 +212,7 @@ class _TestListScreenState extends State<TestListScreen>
     final result = await _service.listTests(
       courseId: _courseId,
       courseTypeId: _courseTypeId,
+      folderId: widget.scope?.queryValue,
     );
     if (!mounted) return;
     setState(() {
@@ -127,33 +225,35 @@ class _TestListScreenState extends State<TestListScreen>
     });
   }
 
-  String get _courseTitle {
-    final courses = context.read<CourseListGetProvider>().courses;
-    for (final c in courses) {
-      if (c.id == _courseId) return c.title;
-    }
-    return '';
-  }
-
 
   Future<void> _openWizard({AdminTest? test, TestStep startAt = TestStep.shell}) async {
-    if (_courseId == null) return;
+    // An existing paper carries its own course (in folder mode the rail may
+    // be on "All courses"); a new one needs the selected course.
+    final courseId = test?.courseId ?? _courseId;
+    if (courseId == null) return;
     // Creating needs an exam type; reopening an existing test does not.
     if (test == null && _courseTypeId == null) return;
+    final types = await _typesFor(courseId);
+    if (!mounted) return;
     final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (_) => TestWizardScreen(
-          courseId: _courseId!,
-          courseTitle: _courseTitle,
-          courseTypes: _types,
-          initialCourseTypeId: _courseTypeId,
+          courseId: courseId,
+          courseTitle: _courseTitleOf(courseId),
+          courseTypes: types,
+          initialCourseTypeId: test == null ? _courseTypeId : null,
           existing: test,
           startAt: startAt,
+          folderTree: widget.folderTree,
+          initialFolderId: widget.scope?.folderIdForNewTests,
         ),
       ),
     );
-    if (changed == true) await _loadTests();
+    if (changed == true) {
+      await _loadTests();
+      widget.onTestsChanged?.call();
+    }
   }
 
   Future<void> _togglePublish(AdminTest test) async {
@@ -225,6 +325,7 @@ class _TestListScreenState extends State<TestListScreen>
 
     if (result.isSuccess) {
       await _loadTests();
+      widget.onTestsChanged?.call();
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(result.message)));
@@ -269,6 +370,7 @@ class _TestListScreenState extends State<TestListScreen>
     final forced = await _service.deleteTest(test.id, deleteAttempts: true);
     if (!mounted) return;
     await _loadTests();
+    widget.onTestsChanged?.call();
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -281,9 +383,11 @@ class _TestListScreenState extends State<TestListScreen>
   }
 
   Future<void> _openEdit(AdminTest test) async {
+    final types = await _typesFor(test.courseId);
+    if (!mounted) return;
     final outcome = await showDialog<String>(
       context: context,
-      builder: (_) => EditTestSheet(test: test, courseTypes: _types),
+      builder: (_) => EditTestSheet(test: test, courseTypes: types),
     );
     if (outcome == null || !mounted) return;
 
@@ -318,19 +422,27 @@ class _TestListScreenState extends State<TestListScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (widget.header != null) ...[
+            widget.header!,
+            const SizedBox(height: 18),
+          ],
           Row(
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Tests',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                    Text(widget.title ?? 'Tests',
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 4),
-                    const Text(
-                      'Fixed papers uploaded as CSV, one set per exam type. '
-                      'Every student sits the same questions, timed by the server.',
-                      style: TextStyle(fontSize: 12.5, color: LmsColors.textGrey),
+                    Text(
+                      _folderMode
+                          ? 'Pick a course and exam type to add a test here. '
+                              'The course rail only filters this list.'
+                          : 'Fixed papers uploaded as CSV, one set per exam type. '
+                              'Every student sits the same questions, timed by the server.',
+                      style: const TextStyle(fontSize: 12.5, color: LmsColors.textGrey),
                     ),
                   ],
                 ),
@@ -404,7 +516,7 @@ class _TestListScreenState extends State<TestListScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_courseId == null)
+        if (_courseId == null && !_folderMode)
           const SizedBox.shrink()
         else if (_isLoading)
           const ShimmerListSkeleton(rowCount: 3, padding: EdgeInsets.zero)
@@ -452,6 +564,13 @@ class _TestListScreenState extends State<TestListScreen>
               onResults: () => _openResults(test),
               onEdit: () => _openEdit(test),
               onQuestions: () => _openResults(test),
+              onMove:
+                  widget.folderTree == null ? null : () => _moveTest(test),
+              // In the "all tests" view the folder is the one thing a row
+              // cannot tell from where it is.
+              folderLabel: widget.scope is AllTestsScope
+                  ? widget.folderTree?.label(test.folderId)
+                  : null,
             ),
         ],
       ],
@@ -493,6 +612,12 @@ class _TestListScreenState extends State<TestListScreen>
       spacing: 8,
       runSpacing: 8,
       children: [
+        if (_folderMode)
+          _Chip(
+            title: 'All courses',
+            selected: _courseId == null,
+            onTap: _selectAllCourses,
+          ),
         for (final CourseListGetModel course in provider.courses)
           _Chip(
             title: course.title,
@@ -573,6 +698,12 @@ class _TestRow extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onQuestions;
 
+  /// "Move to folder". Null outside the folder browser.
+  final VoidCallback? onMove;
+
+  /// The test's folder path, shown in the "all tests" view.
+  final String? folderLabel;
+
   /// Set on drafts only: tapping the row resumes the wizard. A published paper
   /// has no step left, so it stays inert rather than reopening a wizard with
   /// nothing to do.
@@ -589,6 +720,8 @@ class _TestRow extends StatelessWidget {
     required this.onEdit,
     required this.onQuestions,
     this.onTap,
+    this.onMove,
+    this.folderLabel,
   });
 
   ({String label, Color color}) get _badge => switch (test.state) {
@@ -660,6 +793,13 @@ class _TestRow extends StatelessWidget {
               // questionCount / totalQuestions: a bare count hides the
               // shortfall and a percentage hides how many rows are missing.
               _Meta(Icons.list_alt_rounded, test.progressLabel),
+              if (folderLabel != null)
+                _Meta(
+                  test.folderId == null
+                      ? Icons.inbox_outlined
+                      : Icons.folder_outlined,
+                  folderLabel!,
+                ),
               // Which students see this paper. "All exam types" is a real
               // scope - the whole course - not a missing value.
               _Meta(
@@ -690,6 +830,12 @@ class _TestRow extends StatelessWidget {
               // whatever the locks say.
               _Action('Edit', Icons.edit_outlined, onEdit),
               const SizedBox(width: 6),
+              // Always available, like Edit: the folder changes nothing a
+              // student was marked on, so even a locked paper can move.
+              if (onMove != null) ...[
+                _Action('Move', Icons.drive_file_move_outline, onMove),
+                const SizedBox(width: 6),
+              ],
               _Action(
                 locked ? 'View questions' : 'Questions',
                 Icons.list_alt_rounded,

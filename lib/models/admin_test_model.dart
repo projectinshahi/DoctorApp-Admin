@@ -65,6 +65,12 @@ class AdminTest {
   /// must stay meaningful. Permanent - there is no unlock.
   final bool isLocked;
 
+  /// The Tests folder this paper is filed in (license -> specialty -> exam).
+  /// Null = "Unfiled". Navigation only: it decides neither who sees the paper
+  /// nor how it is marked, so it can change at any time, even when locked.
+  final int? folderId;
+  final String? folderName;
+
   const AdminTest({
     required this.id,
     required this.courseId,
@@ -84,6 +90,8 @@ class AdminTest {
     this.isPublished = false,
     this.readyToPublish = false,
     this.isLocked = false,
+    this.folderId,
+    this.folderName,
   });
 
   factory AdminTest.fromJson(Map<String, dynamic> json) => AdminTest(
@@ -117,6 +125,14 @@ class AdminTest {
     isPublished: json['isPublished'] as bool? ?? false,
     readyToPublish: json['readyToPublish'] as bool? ?? false,
     isLocked: json['isLocked'] as bool? ?? false,
+    folderId:
+        (json['folderId'] as num?)?.toInt() ??
+        (json['folder'] is Map
+            ? (json['folder']['id'] as num?)?.toInt()
+            : null),
+    folderName: json['folder'] is Map
+        ? json['folder']['name'] as String?
+        : json['folderName'] as String?,
   );
 
   /// Scoped to one exam type, or open to the whole course.
@@ -182,6 +198,9 @@ class AdminTest {
     'marksCorrect': marksCorrect,
     'marksIncorrect': marksIncorrect,
     if (durationMinutes != null) 'durationMinutes': durationMinutes,
+    // Omitted (not null) when unfiled, so a server without folders still
+    // accepts the body.
+    if (folderId != null) 'folderId': folderId,
   };
 
   /// PATCH body for editing an existing test.

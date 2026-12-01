@@ -7,10 +7,12 @@ import 'package:flutter/services.dart';
 import '../../core/theam/theam_dart.dart';
 import '../../models/admin_test_model.dart';
 import '../../models/course_types_model.dart';
+import '../../models/test_folder_model.dart';
 import '../../services/admin_test_service.dart';
 import '../../widget/question_image_view.dart';
 import '../../widget/shimmer_loading.dart';
 import 'test_error_table.dart';
+import 'test_folder_picker.dart';
 
 /// The four steps, in the order the API enforces.
 /// Details -> CSV -> Review -> Publish.
@@ -49,6 +51,13 @@ class TestWizardScreen extends StatefulWidget {
   final AdminTest? existing;
   final TestStep startAt;
 
+  /// The Tests folder tree, for the "Folder" field. Null hides the field.
+  final TestFolderTree? folderTree;
+
+  /// The folder a new paper is filed in (the one the admin is browsing).
+  /// Null = Unfiled.
+  final int? initialFolderId;
+
   const TestWizardScreen({
     super.key,
     required this.courseId,
@@ -57,6 +66,8 @@ class TestWizardScreen extends StatefulWidget {
     this.initialCourseTypeId,
     this.existing,
     this.startAt = TestStep.shell,
+    this.folderTree,
+    this.initialFolderId,
   });
 
   @override
@@ -85,6 +96,9 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
   /// Null means "All exam types" - the whole course sees the paper.
   int? _courseTypeId;
 
+  /// Tests folder for the new paper. Null = Unfiled.
+  int? _folderId;
+
 
   // ── Step 2 state ─────────────────────────────────────────────────
   String? _pickedFileName;
@@ -107,6 +121,7 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
     _test = widget.existing;
     _step = widget.startAt;
     _courseTypeId = widget.existing?.courseTypeId ?? widget.initialCourseTypeId;
+    _folderId = widget.existing?.folderId ?? widget.initialFolderId;
 
     final existing = widget.existing;
     if (existing != null) {
@@ -167,6 +182,7 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
         marksCorrect: num.tryParse(_marksCorrectController.text.trim()) ?? 1,
         marksIncorrect: num.tryParse(_marksIncorrectController.text.trim()) ?? 0,
         durationMinutes: int.tryParse(_durationController.text.trim()),
+        folderId: _folderId,
       ),
     );
 
@@ -441,6 +457,17 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
                 maxLines: 3),
             const SizedBox(height: 14),
 
+            if (widget.folderTree != null) ...[
+              _folderField(widget.folderTree!),
+              const SizedBox(height: 6),
+              const _Hint(
+                'Where the paper appears in the Tests folders, for admins and '
+                'students. It does not change who can see it - the exam type '
+                'below does that. It can be moved later.',
+              ),
+              const SizedBox(height: 16),
+            ],
+
             _examTypeDropdown(),
             const SizedBox(height: 6),
             _Hint(
@@ -530,6 +557,65 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  /// Folder for a new paper. Fixed once the shell exists - moving an existing
+  /// paper is the list's "Move" action.
+  Widget _folderField(TestFolderTree tree) {
+    final editable = _test == null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Folder',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 7),
+        InkWell(
+          borderRadius: BorderRadius.circular(11),
+          onTap: !editable
+              ? null
+              : () async {
+                  final picked = await showTestFolderPicker(
+                    context,
+                    tree: tree,
+                    currentFolderId: _folderId,
+                    title: 'File this test in',
+                  );
+                  if (picked != null && mounted) {
+                    setState(() => _folderId = picked.folderId);
+                  }
+                },
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            decoration: BoxDecoration(
+              color: LmsColors.bg,
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: LmsColors.border),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  _folderId == null
+                      ? Icons.inbox_outlined
+                      : Icons.folder_outlined,
+                  size: 17,
+                  color: LmsColors.textGrey,
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(tree.label(_folderId),
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13)),
+                ),
+                if (editable)
+                  const Icon(Icons.unfold_more_rounded,
+                      size: 17, color: LmsColors.textGrey),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 
