@@ -193,6 +193,7 @@ mixin CourseContentActions<T extends StatefulWidget> on State<T> {
     required int chapterId,
     required int displayOrder,
     LessonType? initialType,
+    String? chapterTitle,
   }) async {
     final created = await showAddEditLessonSheet(
       context,
@@ -200,6 +201,7 @@ mixin CourseContentActions<T extends StatefulWidget> on State<T> {
       courseId: contentCourseId,
       initialType: initialType,
       initialDisplayOrder: displayOrder,
+      chapterTitle: chapterTitle,
     );
     if (created == true) {
       showContentSnack('Lesson added');
@@ -214,6 +216,7 @@ mixin CourseContentActions<T extends StatefulWidget> on State<T> {
   Future<void> openEditLessonSheet({
     required int chapterId,
     required int lessonId,
+    String? chapterTitle,
   }) async {
     final full = await fetchFullLesson(lessonId);
     if (full == null || !mounted) return;
@@ -242,6 +245,7 @@ mixin CourseContentActions<T extends StatefulWidget> on State<T> {
       initialPlans: full.plans,
       initialDisplayOrder: full.displayOrder,
       initialSubjectId: full.subjectId,
+      chapterTitle: chapterTitle,
     );
     if (updated == true) {
       showContentSnack('Lesson updated');

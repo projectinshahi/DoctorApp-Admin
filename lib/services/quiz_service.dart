@@ -310,6 +310,59 @@ class QuizService {
     }
   }
 
+  /// Changes how many questions a filter quiz serves per attempt.
+  ///
+  /// PATCH /api/quizzes/:id  { questionCount }
+  Future<QuizResult> setQuestionCount(int quizId, int questionCount) async {
+    final adminToken = await _getToken();
+    if (adminToken == null) {
+      return QuizResult.failure('Session expired. Please log in again.');
+    }
+    final uri = Uri.parse('$baseUrl/quizzes/$quizId');
+    _log('[QUIZ] PATCH $uri  questionCount=$questionCount');
+    try {
+      final response = await http
+          .patch(uri,
+              headers: _headers(adminToken),
+              body: jsonEncode({'questionCount': questionCount}))
+          .timeout(_timeout);
+      return _parse(response, 'update the quiz');
+    } catch (e) {
+      return QuizResult.failure('Could not reach the server: $e');
+    }
+  }
+
+  /// Appends questions to a manual (pinned) quiz, skipping ids already in it.
+  ///
+  /// POST /api/quizzes/:id/questions  { questionIds }
+  Future<QuizQuestionSetResult> addToQuestionSet({
+    required int quizId,
+    required List<int> questionIds,
+  }) async {
+    final adminToken = await _getToken();
+    if (adminToken == null) {
+      return QuizQuestionSetResult.failure('Session expired. Please log in again.');
+    }
+    final uri = Uri.parse('$baseUrl/quizzes/$quizId/questions');
+    _log('[QUIZ SET] POST $uri  add=$questionIds');
+    try {
+      final response = await http
+          .post(uri,
+              headers: _headers(adminToken),
+              body: jsonEncode({'questionIds': questionIds}))
+          .timeout(_timeout);
+      final decoded = _tryDecode(response.body);
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          decoded is Map<String, dynamic>) {
+        return QuizQuestionSetResult.success(QuizQuestionSet.fromJson(decoded));
+      }
+      return QuizQuestionSetResult.failure(
+          _messageFrom(decoded, response.statusCode, 'add the questions'));
+    } catch (e) {
+      return QuizQuestionSetResult.failure('Could not reach the server: $e');
+    }
+  }
+
   /// Replaces the whole pinned set.
   ///
   /// PUT /api/quizzes/:id/questions  { questionIds }

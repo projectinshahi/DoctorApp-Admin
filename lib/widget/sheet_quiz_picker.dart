@@ -295,25 +295,13 @@ class _SheetQuizPickerState extends State<SheetQuizPicker> {
               text: 'This tab has no active questions, so a quiz here would '
                   'serve nothing.',
             )
-          else ...[
-            _countPicker(),
-            const SizedBox(height: 14),
-            Text(
-              'Showing the $_count question${_count == 1 ? '' : 's'} this quiz '
-              'will use'
-              '${_inactiveCount > 0 ? '  -  $_inactiveCount inactive row${_inactiveCount == 1 ? '' : 's'} skipped' : ''}',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: LmsColors.textGrey,
-              ),
+          else
+            QuizRowsPreview(
+              pool: _pool,
+              count: _count,
+              inactiveCount: _inactiveCount,
+              onCountChanged: _setCount,
             ),
-            const SizedBox(height: 8),
-            for (var i = 0; i < _selected.length; i++) ...[
-              SheetQuestionCard(index: i, question: _selected[i]),
-              const SizedBox(height: 10),
-            ],
-          ],
         ],
 
         if (widget.validationError != null) ...[
@@ -322,68 +310,6 @@ class _SheetQuizPickerState extends State<SheetQuizPicker> {
               style: const TextStyle(fontSize: 12, color: LmsColors.error)),
         ],
       ],
-    );
-  }
-
-  /// Number of questions. A slider alone can't be typed into and a text field
-  /// alone gives no sense of the range, so it's both against the same value.
-  Widget _countPicker() {
-    final max = _pool.length;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
-      decoration: BoxDecoration(
-        color: LmsColors.bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: LmsColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.tag_rounded, size: 16, color: LmsColors.textGrey),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text('Questions in this quiz',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                onPressed: _count > 1 ? () => _setCount(_count - 1) : null,
-                icon: const Icon(Icons.remove_circle_outline, size: 20),
-              ),
-              SizedBox(
-                width: 34,
-                child: Text(
-                  '$_count',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w800),
-                ),
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                onPressed: _count < max ? () => _setCount(_count + 1) : null,
-                icon: const Icon(Icons.add_circle_outline, size: 20),
-              ),
-              Text('of $max',
-                  style: const TextStyle(
-                      fontSize: 12, color: LmsColors.textGrey)),
-            ],
-          ),
-          // A one-row tab has nothing to slide between, and Slider asserts
-          // when min == max.
-          if (max > 1)
-            Slider(
-              value: _count.toDouble().clamp(1, max.toDouble()),
-              min: 1,
-              max: max.toDouble(),
-              divisions: max - 1,
-              label: '$_count',
-              onChanged: (v) => _setCount(v.round()),
-            ),
-        ],
-      ),
     );
   }
 
@@ -422,6 +348,120 @@ class _SheetQuizPickerState extends State<SheetQuizPicker> {
           ),
       ],
       onChanged: onChanged,
+    );
+  }
+}
+
+/// "How many questions" plus the rows that will be used. Shared by the Google
+/// Sheet picker and the CSV file picker, so both sources look and count the
+/// same way.
+class QuizRowsPreview extends StatelessWidget {
+  /// Every usable (active) row, in source order.
+  final List<SheetQuestion> pool;
+
+  /// How many of [pool] go into the quiz. 1..pool.length.
+  final int count;
+
+  /// Rows left out because their status is not active.
+  final int inactiveCount;
+
+  final ValueChanged<int> onCountChanged;
+
+  const QuizRowsPreview({
+    super.key,
+    required this.pool,
+    required this.count,
+    required this.onCountChanged,
+    this.inactiveCount = 0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = pool.take(count).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _countPicker(),
+        const SizedBox(height: 14),
+        Text(
+          'Showing the $count question${count == 1 ? '' : 's'} this quiz '
+          'will use'
+          '${inactiveCount > 0 ? '  -  $inactiveCount inactive row${inactiveCount == 1 ? '' : 's'} skipped' : ''}',
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: LmsColors.textGrey,
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (var i = 0; i < selected.length; i++) ...[
+          SheetQuestionCard(index: i, question: selected[i]),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+
+  /// Number of questions. A slider alone can't be typed into and a text field
+  /// alone gives no sense of the range, so it's both against the same value.
+  Widget _countPicker() {
+    final max = pool.length;
+    void set(int value) => onCountChanged(value.clamp(1, max));
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+      decoration: BoxDecoration(
+        color: LmsColors.bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: LmsColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.tag_rounded, size: 16, color: LmsColors.textGrey),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text('Questions in this quiz',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                onPressed: count > 1 ? () => set(count - 1) : null,
+                icon: const Icon(Icons.remove_circle_outline, size: 20),
+              ),
+              SizedBox(
+                width: 34,
+                child: Text(
+                  '$count',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                onPressed: count < max ? () => set(count + 1) : null,
+                icon: const Icon(Icons.add_circle_outline, size: 20),
+              ),
+              Text('of $max',
+                  style: const TextStyle(
+                      fontSize: 12, color: LmsColors.textGrey)),
+            ],
+          ),
+          // A one-row tab has nothing to slide between, and Slider asserts
+          // when min == max.
+          if (max > 1)
+            Slider(
+              value: count.toDouble().clamp(1, max.toDouble()),
+              min: 1,
+              max: max.toDouble(),
+              divisions: max - 1,
+              label: '$count',
+              onChanged: (v) => set(v.round()),
+            ),
+        ],
+      ),
     );
   }
 }

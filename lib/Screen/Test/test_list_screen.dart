@@ -107,7 +107,7 @@ class _TestListScreenState extends State<TestListScreen>
   String? _error;
 
   /// Fixed mode has no folder browser around it, so the tree for "Move to
-  /// folder" and the wizard's folder field is read here instead.
+  /// folder" is read here instead (the wizard gets no folder field there).
   TestFolderTree? _ownTree;
   TestFolderTree? get _folderTree => widget.folderTree ?? _ownTree;
 
@@ -145,8 +145,8 @@ class _TestListScreenState extends State<TestListScreen>
     super.dispose();
   }
 
-  /// Best effort: without the tree the list still works, only "Move" and the
-  /// wizard's folder field are left out.
+  /// Best effort: without the tree the list still works, only "Move" is left
+  /// out.
   Future<void> _loadFolderTree() async {
     if (widget.folderTree != null) return;
     final result = await _folderService.listFolders();
@@ -298,7 +298,11 @@ class _TestListScreenState extends State<TestListScreen>
           initialCourseTypeId: test == null ? _courseTypeId : null,
           existing: test,
           startAt: startAt,
-          folderTree: _folderTree,
+          // From a course page the course and exam type are already chosen,
+          // so the wizard does not ask for a folder: the new paper is
+          // Unfiled (folders are admin navigation only) and can still be
+          // filed later with "Move to folder".
+          folderTree: _fixedMode ? null : _folderTree,
           initialFolderId: widget.scope?.folderIdForNewTests,
         ),
       ),
@@ -321,6 +325,78 @@ class _TestListScreenState extends State<TestListScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(result.errorMessage ?? 'That did not work')),
       );
+    }
+  }
+
+  /// "Upload CSV" / "Replace questions (CSV)" on a row.
+  ///
+  /// Every branch ends in the wizard's own upload step (same picker, error
+  /// table, "Make this test N questions" fix), so there is one upload UI, not
+  /// two. What differs is only what has to be said before it opens:
+  ///   upload          -> straight in, the paper is empty
+  ///   replace         -> confirm, the upload swaps out every question
+  ///   unpublishFirst  -> explain; nothing is changed from here (the server
+  ///                      refuses to swap a live paper, and unpublishing is a
+  ///                      decision the admin should take on its own button)
+  Future<void> _uploadCsv(AdminTest test) async {
+    switch (test.csvAction) {
+      case TestCsvAction.locked:
+        return;
+      case TestCsvAction.upload:
+        await _openWizard(test: test, startAt: TestStep.upload);
+        return;
+      case TestCsvAction.unpublishFirst:
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: const Text('Unpublish first'),
+            content: Text(
+              '"${test.title}" is live with ${test.questionCount} question'
+              '${test.questionCount == 1 ? '' : 's'}. Questions on a '
+              'published test cannot be swapped while students can open it.\n\n'
+              'Click Unpublish on this test, then "Replace questions (CSV)". '
+              'Publish it again once the new questions are reviewed.',
+              style: const TextStyle(fontSize: 13.5, height: 1.45),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('OK')),
+            ],
+          ),
+        );
+        return;
+      case TestCsvAction.replace:
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: const Text('Replace the questions?'),
+            content: Text(
+              'This replaces all ${test.questionCount} question'
+              '${test.questionCount == 1 ? '' : 's'} on "${test.title}" with '
+              'the rows of the CSV you pick next. If the file has errors, '
+              'nothing is changed.',
+              style: const TextStyle(fontSize: 13.5, height: 1.45),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel')),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Choose CSV'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed == true && mounted) {
+          await _openWizard(test: test, startAt: TestStep.upload);
+        }
+        return;
     }
   }
 
@@ -617,7 +693,7 @@ class _TestListScreenState extends State<TestListScreen>
               // Only a draft resumes: a published paper has no step left, and
               // tapping it would reopen a wizard with nothing to do.
               onTap: drafts ? () => _resume(test) : null,
-              onUpload: () => _openWizard(test: test, startAt: TestStep.upload),
+              onUpload: () => _uploadCsv(test),
               onReview: () => _openWizard(test: test, startAt: TestStep.review),
               onTogglePublish: () => _togglePublish(test),
               onClear: () => _confirmClear(test),
@@ -747,6 +823,16 @@ class _TestListScreenState extends State<TestListScreen>
     );
   }
 }
+
+/// The label of the CSV action on a test row, or null when the row offers no
+/// upload (locked: it shows "Questions locked" instead).
+String? csvActionLabel(TestCsvAction action) => switch (action) {
+      TestCsvAction.upload => 'Upload CSV',
+      TestCsvAction.replace ||
+      TestCsvAction.unpublishFirst =>
+        'Replace questions (CSV)',
+      TestCsvAction.locked => null,
+    };
 
 class _TestRow extends StatelessWidget {
   final AdminTest test;
@@ -922,8 +1008,22 @@ class _TestRow extends StatelessWidget {
                 )
               else ...[
                 if (test.questionCount == 0)
-                  _Action('Upload questions', Icons.upload_file_rounded, onUpload)
+                  _Action(csvActionLabel(test.csvAction)!,
+                      Icons.upload_file_rounded, onUpload)
                 else ...[
+                  // Offered on a live paper too, so the option is always
+                  // where the admin looks; the tap explains the unpublish
+                  // step instead of failing on a 409.
+                  Tooltip(
+                    message: test.csvAction == TestCsvAction.unpublishFirst
+                        ? 'Published - unpublish it first to replace its '
+                            'questions'
+                        : 'Upload a CSV that replaces all '
+                            '${test.questionCount} questions',
+                    child: _Action(csvActionLabel(test.csvAction)!,
+                        Icons.upload_file_rounded, onUpload),
+                  ),
+                  const SizedBox(width: 6),
                   _Action('Review & publish', Icons.fact_check_outlined, onReview),
                   const SizedBox(width: 6),
                   // Publish is a filled commitment; unpublish is an outline

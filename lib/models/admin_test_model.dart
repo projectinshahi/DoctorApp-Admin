@@ -246,9 +246,36 @@ class AdminTest {
   /// "148 / 200" - a bare count hides the shortfall, and a percentage hides
   /// how many rows are actually missing.
   String get progressLabel => '$questionCount / $totalQuestions';
+
+  /// Which CSV action the test row offers. Mirrors the server's own refusals
+  /// on POST /tests/:id/questions/upload (locked; published with questions),
+  /// so the row never offers an upload that is bound to come back as a 409.
+  TestCsvAction get csvAction {
+    if (isLocked) return TestCsvAction.locked;
+    if (questionCount == 0) return TestCsvAction.upload;
+    if (isPublished) return TestCsvAction.unpublishFirst;
+    return TestCsvAction.replace;
+  }
 }
 
 enum TestState { draft, ready, published, locked }
+
+/// What "Upload CSV" means on one test row.
+enum TestCsvAction {
+  /// No questions yet: the CSV fills the paper.
+  upload,
+
+  /// A draft with questions: the CSV replaces every one of them (confirmed
+  /// first).
+  replace,
+
+  /// Live with questions: the server refuses to swap a paper under students,
+  /// so the admin is told to unpublish first.
+  unpublishFirst,
+
+  /// A student has submitted: questions are frozen for good.
+  locked,
+}
 
 /// One line the importer refused, or warned about.
 class TestUploadIssue {

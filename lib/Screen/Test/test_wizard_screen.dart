@@ -51,7 +51,8 @@ class TestWizardScreen extends StatefulWidget {
   final AdminTest? existing;
   final TestStep startAt;
 
-  /// The Tests folder tree, for the "Folder" field. Null hides the field.
+  /// The Tests folder tree, for the "Folder" field. Null hides the field (the
+  /// course-page flow passes null: course and exam type are already chosen).
   final TestFolderTree? folderTree;
 
   /// The folder a new paper is filed in (the one the admin is browsing).
@@ -461,9 +462,9 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
               _folderField(widget.folderTree!),
               const SizedBox(height: 6),
               const _Hint(
-                'Where the paper appears in the Tests folders, for admins and '
-                'students. It does not change who can see it - the exam type '
-                'below does that. It can be moved later.',
+                'Where the paper appears in the admin Tests folders. Students '
+                'never see folders - the exam type below decides who sees it. '
+                'It can be moved later.',
               ),
               const SizedBox(height: 16),
             ],
@@ -494,9 +495,9 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
             // Explained here, before the upload, because it is a contract the
             // CSV must satisfy exactly - not a target to aim at.
             const _Hint(
-              'This is a contract, not a target. The CSV must contain exactly '
-              'this many question rows to upload, and the test cannot be '
-              'published until it holds exactly this many.',
+              'This is a contract, not a target. A CSV with a different '
+              'number of rows still uploads, but the test cannot be '
+              'published until it holds exactly this many questions.',
             ),
             const SizedBox(height: 16),
 
@@ -683,6 +684,19 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
           ),
           const SizedBox(height: 18),
 
+          // Reached from "Replace questions (CSV)" on the test list. Said
+          // again here, because the upload itself is the destructive step.
+          if (result == null && (_test?.questionCount ?? 0) > 0) ...[
+            _UploadBanner(
+              color: const Color(0xFFB8860B),
+              icon: Icons.swap_horiz_rounded,
+              title: 'This replaces all ${_test!.questionCount} questions',
+              body: 'A clean upload swaps every question on this paper for the '
+                  'rows in your file. A file with errors changes nothing.',
+            ),
+            const SizedBox(height: 16),
+          ],
+
           // Off by default, and stated as a consequence rather than a setting:
           // a question whose diagram is missing is a broken question, so this
           // has to read like a decision, not a convenience.
@@ -814,7 +828,11 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
             'Header row, then one row per question:\n\n'
             'question_text,option_a,option_b,option_c,option_d,'
             'correct_option,explanation,section,question_image_url\n\n'
-            'correct_option must be A, B, C or D.\n\n'
+            'Optional extra columns: question_order, option_e, option_f '
+            '(a fifth and sixth option). The full template is '
+            'test-questions-template.csv in the backend repository.\n\n'
+            'correct_option is the letter of the right option: A to D, or '
+            'E / F when those options are filled.\n\n'
             'section groups questions into named parts of the paper. '
             'Optional - leave it blank for an ungrouped test.\n\n'
             'IMAGES. question_image_url takes either form, and '

@@ -12,6 +12,7 @@ import '../../services/course_details_service.dart';
 import '../../models/lesson_model.dart';
 import '../../services/lesson_services.dart' show LessonType;
 import '../../services/quiz_service.dart';
+import '../../widget/csv_question_upload.dart';
 import '../../widget/shimmer_loading.dart';
 import '../Content/content_widgets.dart';
 import '../Dashbord/course_details/course_content_actions.dart';
@@ -240,6 +241,14 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
     );
   }
 
+  /// "Upload CSV" on an MCQ subject: adds the file's questions to the quiz's
+  /// subject + topic (duplicates skipped), then reloads so the served /
+  /// available counts on the row are current.
+  Future<void> _uploadCsv(Quiz quiz) async {
+    final added = await uploadCsvToQuiz(context, quiz);
+    if (added && mounted) await refreshContent();
+  }
+
   Widget _scopedBody() {
     final chapter = _openChapter;
     final typeId = _courseTypeId!;
@@ -284,6 +293,7 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
                     chapterId: chapter.id,
                     displayOrder: chapter.lessons.length,
                     initialType: LessonType.quiz,
+                    chapterTitle: chapter.title,
                   ),
                 ),
         ),
@@ -370,6 +380,7 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
             chapterId: chapter.id,
             displayOrder: chapter.lessons.length,
             initialType: LessonType.quiz,
+            chapterTitle: chapter.title,
           ),
           child: const Text('Add MCQ subject'),
         ),
@@ -390,9 +401,13 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
                 switch (value) {
                   case 'questions':
                     if (quiz != null) _openQuestions(quiz);
+                  case 'csv':
+                    if (quiz != null) _uploadCsv(quiz);
                   case 'edit':
                     openEditLessonSheet(
-                        chapterId: chapter.id, lessonId: lesson.id);
+                      chapterId: chapter.id,
+                      lessonId: lesson.id,
+                      chapterTitle: chapter.title);
                   case 'delete':
                     confirmDeleteLesson(
                       chapterId: chapter.id,
@@ -402,9 +417,11 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
                 }
               },
               itemBuilder: (_) => [
-                if (quiz != null)
-                  const PopupMenuItem(
-                      value: 'questions', child: Text('Questions')),
+                if (quiz != null) ...const [
+                  PopupMenuItem(value: 'questions', child: Text('Questions')),
+                  PopupMenuItem(
+                      value: 'csv', child: Text('Upload CSV (add questions)')),
+                ],
                 const PopupMenuItem(
                     value: 'edit', child: Text('Edit subject (lesson)')),
                 const PopupMenuItem(
@@ -425,14 +442,36 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
                 tags: [?statusTag],
                 trailing: menu,
                 onTap: () => openEditLessonSheet(
-                    chapterId: chapter.id, lessonId: lesson.id),
+                    chapterId: chapter.id,
+                    lessonId: lesson.id,
+                    chapterTitle: chapter.title),
               );
             }
             return _QuizRow(
               quiz: quiz,
               lessonTitle: lesson.title,
               statusTag: statusTag,
-              actions: menu,
+              actions: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(width: 4),
+                  TextButton.icon(
+                    onPressed: () => _uploadCsv(quiz),
+                    style: TextButton.styleFrom(
+                      foregroundColor: LmsColors.primary,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 6),
+                      minimumSize: const Size(0, 30),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.upload_file_rounded, size: 15),
+                    label: const Text('Upload CSV',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700)),
+                  ),
+                  menu,
+                ],
+              ),
               onTap: () => _openQuestions(quiz),
             );
           }),

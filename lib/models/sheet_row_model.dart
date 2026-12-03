@@ -39,11 +39,16 @@ class SheetQuestion {
   /// 1-based, matching the sheet's `correct_option` column.
   final int correctOption;
 
+  /// The row as a spreadsheet numbers it (the header is row 1), so an error
+  /// can name the row the admin has to fix. Null when not read from a file.
+  final int? rowNumber;
+
   const SheetQuestion({
     required this.questionText,
     required this.options,
     required this.optionImageUrls,
     required this.correctOption,
+    this.rowNumber,
     this.questionImageUrl,
     this.difficulty = '',
     this.status = 'active',

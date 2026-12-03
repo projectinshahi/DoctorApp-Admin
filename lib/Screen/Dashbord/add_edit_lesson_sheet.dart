@@ -13,6 +13,8 @@ import '../../models/lesson_detail_model.dart';
 import '../../models/quiz_model.dart';
 import '../../services/quiz_service.dart';
 import '../../services/sheet_question_sync_service.dart';
+import '../../models/sheet_row_model.dart';
+import '../../widget/csv_question_upload.dart';
 import '../../widget/sheet_quiz_picker.dart';
 
 /// A media slot on the lesson sheet, in one of four states: waiting for a
@@ -337,6 +339,7 @@ Future<bool?> showAddEditLessonSheet(
       List<LessonPlanSummary> initialPlans = const [], // NEW - keeps delisted plans visible
       int? initialDisplayOrder,
       int? initialSubjectId,
+      String? chapterTitle,
     }) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -368,6 +371,7 @@ Future<bool?> showAddEditLessonSheet(
           initialPlans: initialPlans, // NEW
           initialDisplayOrder: initialDisplayOrder,
           initialSubjectId: initialSubjectId,
+          chapterTitle: chapterTitle,
         ),
       );
     },
@@ -398,8 +402,14 @@ class _AddEditLessonSheet extends StatefulWidget {
   final int? initialDisplayOrder;
   final int? initialSubjectId;
 
+  /// The chapter's title (a QBank "topic"). A quiz built from a CSV file is
+  /// saved in the question bank under subject = this, topic = the lesson
+  /// title. Null falls back to the lesson title for both.
+  final String? chapterTitle;
+
   const _AddEditLessonSheet({
     required this.chapterId,
+    this.chapterTitle,
     this.courseId, // NEW
     this.lessonId,
     this.initialTitle,
@@ -487,6 +497,26 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
   /// edit that left the existing link alone, which is why [_linkedQuizId] is
   /// tracked separately.
   SheetQuizSelection? _quizDraft;
+
+  /// Where a new quiz's questions come from: the Google Sheet (default) or
+  /// an uploaded .csv file.
+  bool _quizFromCsv = false;
+
+  /// What the CSV picker currently has. Only used while [_quizFromCsv].
+  CsvQuizDraft? _csvDraft;
+
+  /// Question-bank subject and topic for CSV rows: the QBank topic (chapter)
+  /// and the MCQ subject (this lesson's title). No extra fields to fill, and
+  /// the names read the same way as the sheet's "Subject - Topic" tabs.
+  String get _csvSubjectName {
+    final chapter = widget.chapterTitle?.trim() ?? '';
+    return chapter.isNotEmpty ? chapter : _csvTopicName;
+  }
+
+  String get _csvTopicName {
+    final title = _titleController.text.trim();
+    return title.isNotEmpty ? title : 'Untitled';
+  }
 
   /// Progress line while the selected rows are pushed into the bank.
   String? _syncStatus;
@@ -679,18 +709,26 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
   /// The lesson then links the quiz, which is what makes it reachable to a
   /// student. Returns null when any step failed, so the save aborts instead of
   /// writing a quiz lesson that serves nothing.
-  Future<int?> _syncAndCreateQuiz(
-      SheetQuizSelection selection, String lessonTitle) async {
+  ///
+  /// The CSV-file source goes through here too, with [subjectName] /
+  /// [topicName] derived from the chapter and lesson titles instead of a tab.
+  Future<int?> _syncAndCreateQuiz({
+    required String subjectName,
+    required String topicName,
+    required List<SheetQuestion> rows,
+    required String sourceLabel,
+    required String lessonTitle,
+  }) async {
     setState(() {
       _isCreatingQuiz = true;
-      _syncStatus = 'Reading "${selection.tab}" and saving its questions...';
+      _syncStatus = 'Reading $sourceLabel and saving its questions...';
       _quizValidationError = null;
     });
 
     final sync = await _syncService.sync(
-      subjectName: selection.subject,
-      topicName: selection.topic,
-      rows: selection.questions,
+      subjectName: subjectName,
+      topicName: topicName,
+      rows: rows,
     );
 
     if (!mounted) return null;
@@ -723,7 +761,7 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
 
     final result = await _quizService.create(Quiz(
       id: 0, // server-assigned; toPayload() never sends it
-      title: lessonTitle.isEmpty ? selection.tab : lessonTitle,
+      title: lessonTitle.isEmpty ? '$subjectName - $topicName' : lessonTitle,
       subjectId: sync.subjectId!,
       topicId: sync.topicId!,
       questionCount: sync.total,
@@ -755,7 +793,7 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
         duration: const Duration(seconds: 8),
         backgroundColor: LmsColors.error,
         content: Text(
-          '${skipped.length} sheet row${skipped.length == 1 ? '' : 's'} '
+          '${skipped.length} row${skipped.length == 1 ? '' : 's'} '
           'could not be saved:\n${skipped.take(3).join('\n')}'
           '${skipped.length > 3 ? '\n...and ${skipped.length - 3} more' : ''}',
           style: const TextStyle(fontSize: 12.5),
@@ -776,16 +814,42 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
     // A quiz lesson has to point at a quiz. Either the picker built one now,
     // or the lesson already carried one and the admin left it alone.
     if (_isQuiz) {
-      if (_quizDraft == null && _linkedQuizId == null) {
-        setState(() => _quizValidationError =
-            'Pick a subject and topic with at least one active question.');
-        return;
-      }
-      final draft = _quizDraft;
-      if (draft != null) {
-        final quizId = await _syncAndCreateQuiz(draft, title);
-        if (quizId == null) return; // message already on screen
-        _linkedQuizId = quizId;
+      if (_quizFromCsv) {
+        final csv = _csvDraft;
+        if (csv == null && _linkedQuizId == null) {
+          setState(() => _quizValidationError =
+              'Choose a CSV file with at least one valid question.');
+          return;
+        }
+        if (csv != null) {
+          final quizId = await _syncAndCreateQuiz(
+            subjectName: _csvSubjectName,
+            topicName: _csvTopicName,
+            rows: csv.questions,
+            sourceLabel: csv.fileName,
+            lessonTitle: title,
+          );
+          if (quizId == null) return; // message already on screen
+          _linkedQuizId = quizId;
+        }
+      } else {
+        if (_quizDraft == null && _linkedQuizId == null) {
+          setState(() => _quizValidationError =
+              'Pick a subject and topic with at least one active question.');
+          return;
+        }
+        final draft = _quizDraft;
+        if (draft != null) {
+          final quizId = await _syncAndCreateQuiz(
+            subjectName: draft.subject,
+            topicName: draft.topic,
+            rows: draft.questions,
+            sourceLabel: '"${draft.tab}"',
+            lessonTitle: title,
+          );
+          if (quizId == null) return; // message already on screen
+          _linkedQuizId = quizId;
+        }
       }
     }
     final description = _descriptionController.text.trim();
@@ -1043,9 +1107,88 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
 
                 if (_isQuiz) ...[
                   const SizedBox(height: 18),
-                  SheetQuizPicker(
-                    onChanged: _onQuizDraftChanged,
-                    validationError: _quizValidationError,
+                  const _FieldLabel('Questions from'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final csv in const [false, true])
+                        ChoiceChip(
+                          avatar: Icon(
+                            csv
+                                ? Icons.upload_file_rounded
+                                : Icons.table_chart_outlined,
+                            size: 16,
+                            color: _quizFromCsv == csv
+                                ? Colors.white
+                                : LmsColors.textGrey,
+                          ),
+                          label: Text(csv ? 'Upload CSV file' : 'Google Sheet'),
+                          selected: _quizFromCsv == csv,
+                          onSelected: _isCreatingQuiz
+                              ? null
+                              : (_) => setState(() {
+                                    _quizFromCsv = csv;
+                                    _quizValidationError = null;
+                                  }),
+                          labelStyle: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: _quizFromCsv == csv
+                                ? Colors.white
+                                : LmsColors.textDark,
+                          ),
+                          selectedColor: LmsColors.primary,
+                          backgroundColor: LmsColors.bg,
+                          showCheckmark: false,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                            side: BorderSide(
+                                color: _quizFromCsv == csv
+                                    ? LmsColors.primary
+                                    : LmsColors.border),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (_isEditMode && _linkedQuizId != null) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Leave this alone to keep the current quiz. Picking new '
+                      'questions here builds a new quiz for this subject. To '
+                      'add questions to the current quiz instead, use "Upload '
+                      'CSV" on the subject row.',
+                      style:
+                          TextStyle(fontSize: 11.5, color: LmsColors.textGrey),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  // Both stay in the tree (Offstage) so switching source and
+                  // back keeps what was already picked in each.
+                  Offstage(
+                    offstage: _quizFromCsv,
+                    child: SheetQuizPicker(
+                      onChanged: _onQuizDraftChanged,
+                      validationError:
+                          _quizFromCsv ? null : _quizValidationError,
+                    ),
+                  ),
+                  Offstage(
+                    offstage: !_quizFromCsv,
+                    child: ValueListenableBuilder<TextEditingValue>(
+                      // The destination names follow the title as it is typed.
+                      valueListenable: _titleController,
+                      builder: (_, _, _) => CsvQuizPicker(
+                        destination:
+                            'subject "$_csvSubjectName" › topic "$_csvTopicName"',
+                        onChanged: (draft) => setState(() {
+                          _csvDraft = draft;
+                          if (draft != null) _quizValidationError = null;
+                        }),
+                        validationError:
+                            _quizFromCsv ? _quizValidationError : null,
+                      ),
+                    ),
                   ),
                   if (_syncStatus != null) ...[
                     const SizedBox(height: 10),

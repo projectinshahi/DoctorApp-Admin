@@ -47,9 +47,50 @@ class QuestionListResult {
       QuestionListResult._(isSuccess: false, errorMessage: message);
 }
 
+/// What POST /api/questions/bulk did.
+class BulkQuestionResult {
+  final bool isSuccess;
+
+  /// Ids of the created questions, in request order.
+  final List<int> ids;
+  final String? errorMessage;
+
+  /// Per-question refusals (index into the request), when the server
+  /// rejected the batch. Nothing in the batch was saved.
+  final List<({int index, String message})> problems;
+
+  /// The server has no bulk route (an older deployment): fall back to
+  /// creating one at a time.
+  final bool endpointMissing;
+
+  const BulkQuestionResult._({
+    required this.isSuccess,
+    this.ids = const [],
+    this.errorMessage,
+    this.problems = const [],
+    this.endpointMissing = false,
+  });
+
+  factory BulkQuestionResult.success(List<int> ids) =>
+      BulkQuestionResult._(isSuccess: true, ids: ids);
+
+  factory BulkQuestionResult.failure(
+    String message, {
+    List<({int index, String message})> problems = const [],
+    bool endpointMissing = false,
+  }) =>
+      BulkQuestionResult._(
+        isSuccess: false,
+        errorMessage: message,
+        problems: problems,
+        endpointMissing: endpointMissing,
+      );
+}
+
 /// Question bank CRUD:
 ///
 /// CREATE    -> POST   /api/questions
+/// BULK NEW  -> POST   /api/questions/bulk   (max 100, all or nothing)
 /// LIST      -> GET    /api/questions?subjectId=&topicId=&difficulty=&status=
 ///                                   &tag=&search=&sort=&page=&limit=
 /// READ      -> GET    /api/questions/:id
@@ -154,6 +195,72 @@ class QuestionBankService {
         {'questionIds': questionIds, 'status': status.apiValue},
         'update questions',
       );
+
+  /// The most questions one bulk create accepts (MAX_BULK_QUESTIONS).
+  static const int bulkLimit = 100;
+
+  /// Creates up to [bulkLimit] questions in one request, all or nothing.
+  ///
+  /// POST /api/questions/bulk  { questions, notify }
+  ///
+  /// [notify] false keeps the server from pushing a "new questions" alert to
+  /// students, matching the one-by-one create, which never pushes.
+  Future<BulkQuestionResult> bulkCreateQuestions(
+    List<Question> questions, {
+    bool notify = false,
+  }) async {
+    final adminToken = await _getToken();
+    if (adminToken == null) {
+      return BulkQuestionResult.failure('Session expired. Please log in again.');
+    }
+
+    final uri = Uri.parse('$baseUrl/questions/bulk');
+    _log('[QUESTIONS] POST $uri  (${questions.length} questions)');
+
+    try {
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(adminToken),
+            body: jsonEncode({
+              'questions': questions.map((q) => q.toPayload()).toList(),
+              'notify': notify,
+            }),
+          )
+          .timeout(const Duration(seconds: 60));
+      final decoded = _tryDecode(response.body);
+      _log('[QUESTIONS] bulk status: ${response.statusCode}');
+
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          decoded is Map) {
+        final ids = decoded['questionIds'];
+        return BulkQuestionResult.success(ids is List
+            ? ids.whereType<num>().map((e) => e.toInt()).toList()
+            : const []);
+      }
+
+      final problems = <({int index, String message})>[];
+      if (decoded is Map && decoded['problems'] is List) {
+        for (final p in decoded['problems'] as List) {
+          if (p is Map && p['index'] is num) {
+            problems.add((
+              index: (p['index'] as num).toInt(),
+              message: (p['message'] ?? '').toString(),
+            ));
+          }
+        }
+      }
+      return BulkQuestionResult.failure(
+        _messageFrom(decoded, response.statusCode, 'create questions in bulk'),
+        problems: problems,
+        endpointMissing: response.statusCode == 404,
+      );
+    } on http.ClientException {
+      return BulkQuestionResult.failure('Network error. Please check your connection.');
+    } catch (e) {
+      return BulkQuestionResult.failure('Something went wrong: $e');
+    }
+  }
 
   /// Returns the copy: status 'inactive', text suffixed "(Copy)".
   Future<QuestionResult> duplicateQuestion(int questionId) =>
