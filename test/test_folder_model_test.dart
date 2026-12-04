@@ -45,15 +45,6 @@ void main() {
     expect(tree.byId(3)!.isEmpty, isFalse);
   });
 
-  test('scopes map to the list query', () {
-    expect(const AllTestsScope().queryValue, isNull);
-    expect(const UnfiledScope().queryValue, 'none');
-    expect(const FolderScope(5).queryValue, '5');
-    expect(const FolderScope(5).folderIdForNewTests, 5);
-    expect(const UnfiledScope().folderIdForNewTests, isNull);
-    expect(const FolderScope(5), const FolderScope(5));
-  });
-
   test('AdminTest reads its folder and sends it on create only when set', () {
     final filed = AdminTest.fromJson({
       'id': 1, 'courseId': 2, 'name': 'Mock', 'totalQuestions': 5,

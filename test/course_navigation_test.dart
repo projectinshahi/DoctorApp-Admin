@@ -5,13 +5,17 @@ import 'package:admin_drapp/Screen/Content/course_page.dart';
 import 'package:admin_drapp/Screen/Content/course_recall_tab.dart';
 import 'package:admin_drapp/Screen/Content/course_videos_tab.dart';
 import 'package:admin_drapp/Screen/Content/sidebar_course_list.dart';
+import 'package:admin_drapp/Screen/Dashbord/dashboard_overview.dart';
 import 'package:admin_drapp/models/course_details_model.dart';
 import 'package:admin_drapp/models/course_get_model.dart';
 import 'package:admin_drapp/models/course_types_model.dart';
 import 'package:admin_drapp/models/rapid_recall_model.dart';
+import 'package:admin_drapp/provider/admin_student_provider.dart';
 import 'package:admin_drapp/provider/course_details_provider.dart';
+import 'package:admin_drapp/provider/course_get_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 
 CourseListGetModel _course(int id, String title, {String status = 'published'}) =>
     CourseListGetModel.fromJson({
@@ -62,6 +66,27 @@ class _FakeDetails extends CourseDetailsProvider {
   String? get degradedReason => reason;
   @override
   bool get isDegraded => reason != null && summary != null;
+}
+
+/// The sidebar's course list with fixed courses instead of the API.
+class _FakeCourses extends CourseListGetProvider {
+  _FakeCourses(List<CourseListGetModel> list) {
+    courses = list;
+  }
+
+  @override
+  Future<void> fetchCourses({
+    String? status,
+    String? accessType,
+    String? search,
+    int page = 1,
+    int limit = 20,
+  }) async {}
+}
+
+class _FakeStudents extends AdminStudentProvider {
+  @override
+  Future<void> loadStudents({int page = 1, int limit = 10}) async {}
 }
 
 Widget _host(Widget child) => MaterialApp(
@@ -158,21 +183,21 @@ void main() {
       await tester.tap(find.byKey(const Key('exam-type-11')));
       await tester.pump();
 
-      // The four tabs, left to right: QBank, Tests, Videos, Rapid Recall.
+      // The four tabs, left to right: QBank, Mock Tests, Videos, Rapid Recall.
       final xs = [
         for (final tab in CourseTab.values)
           tester.getCenter(find.byKey(Key('course-tab-${tab.name}'))).dx,
       ];
       expect(xs, orderedEquals([...xs]..sort()));
       expect(CourseTab.values.map((t) => t.label),
-          ['QBank', 'Tests', 'Videos', 'Rapid Recall']);
+          ['QBank', 'Mock Tests', 'Videos', 'Rapid Recall']);
 
       // Opens on QBank, scoped to the exam type.
       expect(find.text('BODY DHA QBank'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('course-tab-tests')));
       await tester.pump();
-      expect(find.text('BODY DHA Tests'), findsOneWidget);
+      expect(find.text('BODY DHA Mock Tests'), findsOneWidget);
 
       // Breadcrumb: Course › Exam type › Tab - and the course goes back up.
       expect(find.text('GP Gulf'), findsOneWidget);
@@ -208,6 +233,41 @@ void main() {
       await tester.tap(find.byKey(const Key('exam-type-11')));
       await tester.pump();
       expect(find.text('BODY DHA QBank'), findsOneWidget);
+    });
+  });
+
+  group('DashboardOverview', () {
+    testWidgets('a course card opens that course\'s page', (tester) async {
+      tester.view.physicalSize = const Size(1400, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      CourseListGetModel? opened;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: MultiProvider(
+            providers: [
+              ChangeNotifierProvider<CourseListGetProvider>.value(
+                  value: _FakeCourses([
+                _course(7, 'GP Gulf'),
+                _course(3, 'Specialist', status: 'draft'),
+              ])),
+              ChangeNotifierProvider<AdminStudentProvider>.value(
+                  value: _FakeStudents()),
+            ],
+            child: DashboardOverview(onOpenCourse: (c) => opened = c),
+          ),
+        ),
+      ));
+      await tester.pump();
+
+      expect(find.text('Courses (2)'), findsOneWidget);
+      // Same status chips as the course's Settings tab.
+      expect(find.text('PUBLISHED'), findsOneWidget);
+      expect(find.text('DRAFT'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('dashboard-course-3')));
+      expect(opened?.id, 3);
     });
   });
 

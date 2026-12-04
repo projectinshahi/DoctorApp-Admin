@@ -50,58 +50,6 @@ class TestFolder {
   bool get isEmpty => childCount == 0 && testCount == 0;
 }
 
-/// What the Tests screen is currently showing.
-///
-/// [all] is the pre-folder view (every test), [unfiled] the tests with no
-/// folder, [folder] one folder's own tests.
-sealed class TestFolderScope {
-  const TestFolderScope();
-
-  /// The `folderId` query value for GET /api/admin/tests, or null for "any".
-  String? get queryValue;
-
-  /// The folder a new test should be filed in.
-  int? get folderIdForNewTests;
-}
-
-class AllTestsScope extends TestFolderScope {
-  const AllTestsScope();
-  @override
-  String? get queryValue => null;
-  @override
-  int? get folderIdForNewTests => null;
-  @override
-  bool operator ==(Object other) => other is AllTestsScope;
-  @override
-  int get hashCode => 1;
-}
-
-class UnfiledScope extends TestFolderScope {
-  const UnfiledScope();
-  @override
-  String? get queryValue => 'none';
-  @override
-  int? get folderIdForNewTests => null;
-  @override
-  bool operator ==(Object other) => other is UnfiledScope;
-  @override
-  int get hashCode => 2;
-}
-
-class FolderScope extends TestFolderScope {
-  final int folderId;
-  const FolderScope(this.folderId);
-  @override
-  String? get queryValue => '$folderId';
-  @override
-  int? get folderIdForNewTests => folderId;
-  @override
-  bool operator ==(Object other) =>
-      other is FolderScope && other.folderId == folderId;
-  @override
-  int get hashCode => Object.hash(3, folderId);
-}
-
 /// The flat folder list, with the tree walks the screens need.
 class TestFolderTree {
   final List<TestFolder> folders;

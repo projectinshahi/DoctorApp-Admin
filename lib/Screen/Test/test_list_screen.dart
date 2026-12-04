@@ -10,10 +10,12 @@ import '../../provider/course_get_provider.dart';
 import '../../services/admin_test_service.dart';
 import '../../services/course_details_service.dart';
 import '../../services/test_folder_service.dart';
+import '../../widget/csv_format_help.dart';
 import '../../widget/shimmer_loading.dart';
 import 'edit_test_sheet.dart';
 import 'test_attempts_tab.dart';
 import 'test_folder_picker.dart';
+import 'test_images_dialog.dart';
 import 'test_results_screen.dart';
 import 'test_wizard_screen.dart';
 
@@ -28,31 +30,12 @@ import 'test_wizard_screen.dart';
 /// questions so it must be ready" - would drift from the server's own rules
 /// the moment those rules changed.
 ///
-/// Inside the Tests folder browser it is given a [scope] (one folder, the
-/// unfiled tests, or every test) and lists only that scope's papers; the
-/// course rail then gains an "All courses" chip, since one exam folder can
-/// hold papers from several courses. Without a scope it behaves exactly as it
-/// did before folders existed.
+/// Rows can still be filed into the Tests folder tree with "Move to folder";
+/// the tree is loaded here for that alone.
 class TestListScreen extends StatefulWidget {
-  /// Which tests to list. Null = the original, course-first screen.
-  final TestFolderScope? scope;
-
-  /// Shown above everything else (the browser's breadcrumb and sub-folders).
-  final Widget? header;
-
-  /// The folder tree, for "Move to folder" and the wizard's folder field.
-  final TestFolderTree? folderTree;
-
-  /// Called after a test is created, moved or deleted, so folder counts can
-  /// be refreshed.
-  final VoidCallback? onTestsChanged;
-
-  /// Replaces the "Tests" heading (e.g. the folder name).
-  final String? title;
-
   /// Course page mode: the course and exam type are already chosen (the admin
   /// navigated Course > Exam type > Tests), so both rails are hidden and the
-  /// list opens on that pair. Set both or neither; ignored with a [scope].
+  /// list opens on that pair. Set both or neither.
   final int? courseId;
   final int? courseTypeId;
   final String? courseTitle;
@@ -63,11 +46,6 @@ class TestListScreen extends StatefulWidget {
 
   const TestListScreen({
     super.key,
-    this.scope,
-    this.header,
-    this.folderTree,
-    this.onTestsChanged,
-    this.title,
     this.courseId,
     this.courseTypeId,
     this.courseTitle,
@@ -88,12 +66,8 @@ class _TestListScreenState extends State<TestListScreen>
   final _courseDetails = CourseDetailsService();
   final _folderService = TestFolderService();
 
-  /// In folder mode the course rail is a filter and starts on "All courses".
-  bool get _folderMode => widget.scope != null;
-
   /// Opened from a course page on one course + exam type: no rails.
-  bool get _fixedMode =>
-      !_folderMode && widget.courseId != null && widget.courseTypeId != null;
+  bool get _fixedMode => widget.courseId != null && widget.courseTypeId != null;
 
   int? _courseId;
   int? _courseTypeId;
@@ -106,10 +80,9 @@ class _TestListScreenState extends State<TestListScreen>
   bool _isLoading = false;
   String? _error;
 
-  /// Fixed mode has no folder browser around it, so the tree for "Move to
-  /// folder" is read here instead (the wizard gets no folder field there).
-  TestFolderTree? _ownTree;
-  TestFolderTree? get _folderTree => widget.folderTree ?? _ownTree;
+  /// The folder tree for "Move to folder", read in fixed mode (the wizard
+  /// gets no folder field).
+  TestFolderTree? _folderTree;
 
   @override
   void initState() {
@@ -128,12 +101,8 @@ class _TestListScreenState extends State<TestListScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final provider = context.read<CourseListGetProvider>();
-      if (_folderMode) _loadTests();
       await provider.fetchCourses(limit: 100);
-      if (mounted &&
-          !_folderMode &&
-          provider.courses.isNotEmpty &&
-          _courseId == null) {
+      if (mounted && provider.courses.isNotEmpty && _courseId == null) {
         _selectCourse(provider.courses.first.id);
       }
     });
@@ -148,10 +117,9 @@ class _TestListScreenState extends State<TestListScreen>
   /// Best effort: without the tree the list still works, only "Move" is left
   /// out.
   Future<void> _loadFolderTree() async {
-    if (widget.folderTree != null) return;
     final result = await _folderService.listFolders();
     if (!mounted || result.tree == null) return;
-    setState(() => _ownTree = result.tree);
+    setState(() => _folderTree = result.tree);
   }
 
   Future<void> _selectCourse(int courseId) async {
@@ -184,20 +152,8 @@ class _TestListScreenState extends State<TestListScreen>
     }
   }
 
-  /// Folder mode: back to every course.
-  Future<void> _selectAllCourses() async {
-    setState(() {
-      _courseId = null;
-      _courseTypeId = null;
-      _types = [];
-      _typeError = null;
-    });
-    await _loadTests();
-  }
-
   /// Exam types of [courseId]: the loaded ones when it is the selected course,
-  /// otherwise fetched (a folder can list papers from any course, and the
-  /// edit forms need that course's types).
+  /// otherwise fetched (the edit forms need that course's types).
   Future<List<CourseTypeSummary>> _typesFor(int courseId) async {
     if (courseId == _courseId) return _types;
     try {
@@ -236,10 +192,7 @@ class _TestListScreenState extends State<TestListScreen>
         backgroundColor: result.isSuccess ? null : LmsColors.error,
       ),
     );
-    if (result.isSuccess) {
-      await _loadTests();
-      widget.onTestsChanged?.call();
-    }
+    if (result.isSuccess) await _loadTests();
   }
 
   Future<void> _selectType(int? courseTypeId) async {
@@ -248,7 +201,7 @@ class _TestListScreenState extends State<TestListScreen>
   }
 
   Future<void> _loadTests() async {
-    if (_courseId == null && !_folderMode) return;
+    if (_courseId == null) return;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -260,7 +213,6 @@ class _TestListScreenState extends State<TestListScreen>
       // papers AND the course-wide ones (no exam type). The admin filter is
       // exact, so the whole course is read and narrowed here.
       courseTypeId: _fixedMode ? null : _courseTypeId,
-      folderId: widget.scope?.queryValue,
     );
     if (!mounted) return;
     setState(() {
@@ -280,8 +232,8 @@ class _TestListScreenState extends State<TestListScreen>
 
 
   Future<void> _openWizard({AdminTest? test, TestStep startAt = TestStep.shell}) async {
-    // An existing paper carries its own course (in folder mode the rail may
-    // be on "All courses"); a new one needs the selected course.
+    // An existing paper carries its own course; a new one needs the selected
+    // course.
     final courseId = test?.courseId ?? _courseId;
     if (courseId == null) return;
     // Creating needs an exam type; reopening an existing test does not.
@@ -298,19 +250,14 @@ class _TestListScreenState extends State<TestListScreen>
           initialCourseTypeId: test == null ? _courseTypeId : null,
           existing: test,
           startAt: startAt,
-          // From a course page the course and exam type are already chosen,
-          // so the wizard does not ask for a folder: the new paper is
-          // Unfiled (folders are admin navigation only) and can still be
+          // No folderTree: the wizard does not ask for a folder. A new paper
+          // is Unfiled (folders are admin navigation only) and can still be
           // filed later with "Move to folder".
-          folderTree: _fixedMode ? null : _folderTree,
-          initialFolderId: widget.scope?.folderIdForNewTests,
+          lockExamType: _fixedMode && test == null,
         ),
       ),
     );
-    if (changed == true) {
-      await _loadTests();
-      widget.onTestsChanged?.call();
-    }
+    if (changed == true) await _loadTests();
   }
 
   Future<void> _togglePublish(AdminTest test) async {
@@ -383,6 +330,8 @@ class _TestListScreenState extends State<TestListScreen>
               style: const TextStyle(fontSize: 13.5, height: 1.45),
             ),
             actions: [
+              const CsvFormatHelpButton(
+                  kind: CsvFormatKind.test, label: 'View format'),
               TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
                   child: const Text('Cancel')),
@@ -454,7 +403,6 @@ class _TestListScreenState extends State<TestListScreen>
 
     if (result.isSuccess) {
       await _loadTests();
-      widget.onTestsChanged?.call();
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(result.message)));
@@ -499,7 +447,6 @@ class _TestListScreenState extends State<TestListScreen>
     final forced = await _service.deleteTest(test.id, deleteAttempts: true);
     if (!mounted) return;
     await _loadTests();
-    widget.onTestsChanged?.call();
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -553,29 +500,22 @@ class _TestListScreenState extends State<TestListScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (widget.header != null) ...[
-            widget.header!,
-            const SizedBox(height: 18),
-          ],
           Row(
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(widget.title ?? 'Tests',
-                        style: const TextStyle(
+                    const Text('Mock Tests',
+                        style: TextStyle(
                             fontSize: 18, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 4),
                     Text(
-                      _folderMode
-                          ? 'Pick a course and exam type to add a test here. '
-                              'The course rail only filters this list.'
-                          : _fixedMode
-                              ? 'The papers students on this exam type see in '
-                                  'their Tests tab. Drafts stay hidden until '
-                                  'published.'
-                              : 'Fixed papers uploaded as CSV, one set per exam type. '
+                      _fixedMode
+                          ? 'The papers students on this exam type see in '
+                              'their Tests tab. Drafts stay hidden until '
+                              'published.'
+                          : 'Fixed papers uploaded as CSV, one set per exam type. '
                               'Every student sits the same questions, timed by the server.',
                       style: const TextStyle(fontSize: 12.5, color: LmsColors.textGrey),
                     ),
@@ -620,9 +560,9 @@ class _TestListScreenState extends State<TestListScreen>
             labelStyle:
                 const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
             tabs: const [
-              Tab(text: 'CREATED'),
-              Tab(text: 'DRAFTS'),
-              Tab(text: 'ATTEMPTED'),
+              Tab(text: 'Created'),
+              Tab(text: 'Drafts'),
+              Tab(text: 'Attempted'),
             ],
           ),
           const SizedBox(height: 20),
@@ -653,7 +593,7 @@ class _TestListScreenState extends State<TestListScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_courseId == null && !_folderMode)
+        if (_courseId == null)
           const SizedBox.shrink()
         else if (_isLoading)
           const ShimmerListSkeleton(rowCount: 3, padding: EdgeInsets.zero)
@@ -694,6 +634,7 @@ class _TestListScreenState extends State<TestListScreen>
               // tapping it would reopen a wizard with nothing to do.
               onTap: drafts ? () => _resume(test) : null,
               onUpload: () => _uploadCsv(test),
+              onImages: () => showTestImagesDialog(context, test: test),
               onReview: () => _openWizard(test: test, startAt: TestStep.review),
               onTogglePublish: () => _togglePublish(test),
               onClear: () => _confirmClear(test),
@@ -703,11 +644,6 @@ class _TestListScreenState extends State<TestListScreen>
               onQuestions: () => _openResults(test),
               onMove:
                   _folderTree == null ? null : () => _moveTest(test),
-              // In the "all tests" view the folder is the one thing a row
-              // cannot tell from where it is.
-              folderLabel: widget.scope is AllTestsScope
-                  ? widget.folderTree?.label(test.folderId)
-                  : null,
             ),
         ],
       ],
@@ -749,12 +685,6 @@ class _TestListScreenState extends State<TestListScreen>
       spacing: 8,
       runSpacing: 8,
       children: [
-        if (_folderMode)
-          _Chip(
-            title: 'All courses',
-            selected: _courseId == null,
-            onTap: _selectAllCourses,
-          ),
         for (final CourseListGetModel course in provider.courses)
           _Chip(
             title: course.title,
@@ -837,6 +767,10 @@ String? csvActionLabel(TestCsvAction action) => switch (action) {
 class _TestRow extends StatelessWidget {
   final AdminTest test;
   final VoidCallback onUpload;
+
+  /// Opens the test's Images window (files a CSV can name). Shown while the
+  /// test is not locked.
+  final VoidCallback onImages;
   final VoidCallback onReview;
   final VoidCallback onTogglePublish;
   final VoidCallback onClear;
@@ -845,11 +779,8 @@ class _TestRow extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onQuestions;
 
-  /// "Move to folder". Null outside the folder browser.
+  /// "Move to folder". Null until the folder tree has loaded.
   final VoidCallback? onMove;
-
-  /// The test's folder path, shown in the "all tests" view.
-  final String? folderLabel;
 
   /// Set on drafts only: tapping the row resumes the wizard. A published paper
   /// has no step left, so it stays inert rather than reopening a wizard with
@@ -859,6 +790,7 @@ class _TestRow extends StatelessWidget {
   const _TestRow({
     required this.test,
     required this.onUpload,
+    required this.onImages,
     required this.onReview,
     required this.onTogglePublish,
     required this.onClear,
@@ -868,7 +800,6 @@ class _TestRow extends StatelessWidget {
     required this.onQuestions,
     this.onTap,
     this.onMove,
-    this.folderLabel,
   });
 
   ({String label, Color color}) get _badge => switch (test.state) {
@@ -940,13 +871,6 @@ class _TestRow extends StatelessWidget {
               // questionCount / totalQuestions: a bare count hides the
               // shortfall and a percentage hides how many rows are missing.
               _Meta(Icons.list_alt_rounded, test.progressLabel),
-              if (folderLabel != null)
-                _Meta(
-                  test.folderId == null
-                      ? Icons.inbox_outlined
-                      : Icons.folder_outlined,
-                  folderLabel!,
-                ),
               // Which students see this paper. "All exam types" is a real
               // scope - the whole course - not a missing value.
               _Meta(
@@ -1007,10 +931,21 @@ class _TestRow extends StatelessWidget {
                   ),
                 )
               else ...[
-                if (test.questionCount == 0)
+                // The pictures a CSV names by file name. Before the CSV
+                // button because they go up first.
+                Tooltip(
+                  message: 'Upload images, then type their file names in the '
+                      'CSV',
+                  child: _Action('Images', Icons.image_outlined, onImages),
+                ),
+                const SizedBox(width: 6),
+                if (test.questionCount == 0) ...[
                   _Action(csvActionLabel(test.csvAction)!,
-                      Icons.upload_file_rounded, onUpload)
-                else ...[
+                      Icons.upload_file_rounded, onUpload),
+                  // The file's rules, beside the button that asks for it.
+                  const CsvFormatHelpButton(
+                      kind: CsvFormatKind.test, compact: true),
+                ] else ...[
                   // Offered on a live paper too, so the option is always
                   // where the admin looks; the tap explains the unpublish
                   // step instead of failing on a 409.
@@ -1023,7 +958,8 @@ class _TestRow extends StatelessWidget {
                     child: _Action(csvActionLabel(test.csvAction)!,
                         Icons.upload_file_rounded, onUpload),
                   ),
-                  const SizedBox(width: 6),
+                  const CsvFormatHelpButton(
+                      kind: CsvFormatKind.test, compact: true),
                   _Action('Review & publish', Icons.fact_check_outlined, onReview),
                   const SizedBox(width: 6),
                   // Publish is a filled commitment; unpublish is an outline

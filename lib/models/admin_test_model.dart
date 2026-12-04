@@ -352,7 +352,7 @@ class TestPreviewQuestion {
   final String? questionImageUrl;
   final List<TestPreviewOption> options;
 
-  /// 'A' | 'B' | 'C' | 'D' as the CSV wrote it.
+  /// 'A'..'F' as the CSV (or the question form) wrote it. E and F are optional.
   final String correctOption;
   final String? explanation;
 
@@ -392,7 +392,7 @@ class TestPreviewQuestion {
   }
 
   factory TestPreviewQuestion.fromJson(Map<String, dynamic> json) {
-    // Options arrive either as a list or as optionA..optionD columns.
+    // Options arrive either as a list or as optionA..optionF columns.
     final raw = json['options'];
     final options = raw is List
         ? raw.map(TestPreviewOption.from).toList()

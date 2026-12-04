@@ -23,7 +23,7 @@ enum CourseTab { qbank, tests, videos, recall }
 extension CourseTabX on CourseTab {
   String get label => switch (this) {
         CourseTab.qbank => 'QBank',
-        CourseTab.tests => 'Tests',
+        CourseTab.tests => 'Mock Tests',
         CourseTab.videos => 'Videos',
         CourseTab.recall => 'Rapid Recall',
       };

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theam/theam_dart.dart';
+import '../../core/utils/text_case.dart';
 import '../../provider/chapter_provider.dart';
 
 Future<bool?> showAddEditChapterSheet(
@@ -10,6 +11,10 @@ Future<bool?> showAddEditChapterSheet(
       int? chapterId,
       String? initialTitle,
       int? initialDisplayOrder, // only used when creating - places new chapter at the end
+      // What the opening screen calls a chapter: "topic" in QBank, "subject"
+      // in Videos, "syllabus" in Settings. The sheet repeats the word on the
+      // button that opened it.
+      String noun = 'syllabus',
     }) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -23,6 +28,7 @@ Future<bool?> showAddEditChapterSheet(
           chapterId: chapterId,
           initialTitle: initialTitle,
           initialDisplayOrder: initialDisplayOrder,
+          noun: noun,
         ),
       );
     },
@@ -34,12 +40,14 @@ class _AddEditChapterSheet extends StatefulWidget {
   final int? chapterId;
   final String? initialTitle;
   final int? initialDisplayOrder;
+  final String noun;
 
   const _AddEditChapterSheet({
     required this.courseTypeId,
     this.chapterId,
     this.initialTitle,
     this.initialDisplayOrder,
+    this.noun = 'syllabus',
   });
 
   @override
@@ -119,7 +127,7 @@ class _AddEditChapterSheetState extends State<_AddEditChapterSheet> {
               ),
               const SizedBox(height: 18),
               Text(
-                _isEditMode ? 'Edit Syllabus' : 'Add Syllabus',
+                _isEditMode ? 'Rename ${widget.noun}' : 'Add ${widget.noun}',
                 style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
@@ -127,8 +135,8 @@ class _AddEditChapterSheetState extends State<_AddEditChapterSheet> {
                 ),
               ),
               const SizedBox(height: 20),
-              const Text(
-                'Syllabus Title',
+              Text(
+                '${capitalizeFirst(widget.noun)} title',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
@@ -186,7 +194,7 @@ class _AddEditChapterSheetState extends State<_AddEditChapterSheet> {
                     child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
                   )
                       : Text(
-                    _isEditMode ? 'Save Changes' : 'Add Syllabus',
+                    _isEditMode ? 'Save changes' : 'Add ${widget.noun}',
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                   ),
                 ),

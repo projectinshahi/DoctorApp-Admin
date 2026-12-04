@@ -6,6 +6,7 @@ import '../core/const/sheet_sources.dart';
 import '../core/theam/theam_dart.dart';
 import '../models/sheet_row_model.dart';
 import '../services/sheet_csv_service.dart';
+import 'csv_format_help.dart';
 
 /// What the admin picked: a spreadsheet tab, and the first [questions.length]
 /// active rows from it.
@@ -109,9 +110,14 @@ class SheetQuizRef {
 
 /// Builds a quiz out of the question-bank spreadsheet.
 ///
-/// Subject and topic are two dropdowns over the same tab list, so picking a
-/// subject narrows the topics to the tabs that actually exist. Nothing here
-/// touches the backend - the rows are read from Google as CSV.
+/// Asks as little as the context allows. The form is opened from inside a
+/// chapter, and a chapter is named after a sheet subject ("Internal Med"), so
+/// when [contextSubject] matches one ([SheetSources.subjectMatching]) the
+/// subject is taken from it and only the topic is asked - and not even that
+/// when the subject has a single tab. With no match there is one "Sheet tab"
+/// dropdown over every tab instead of two linked ones. Either way the result
+/// is the same subject + topic the admin would have picked by hand. Nothing
+/// here touches the backend - the rows are read from Google as CSV.
 class SheetQuizPicker extends StatefulWidget {
   /// Fires on every change, with null whenever the selection is incomplete
   /// (no tab chosen, or the tab has no usable rows).
@@ -120,10 +126,21 @@ class SheetQuizPicker extends StatefulWidget {
   /// Set by the parent when Save was pressed with nothing selected.
   final String? validationError;
 
+  /// Where the form was opened from - the chapter (QBank topic) title. Null
+  /// or unmatched shows the full "Sheet tab" list.
+  final String? contextSubject;
+
+  /// Whether a subject with a single tab may be picked without asking. Off
+  /// when editing a lesson that already has a quiz: picking anything here
+  /// builds a new quiz, so that must stay the admin's own choice.
+  final bool autoPickOnlyTopic;
+
   const SheetQuizPicker({
     super.key,
     required this.onChanged,
     this.validationError,
+    this.contextSubject,
+    this.autoPickOnlyTopic = true,
   });
 
   @override
@@ -132,6 +149,9 @@ class SheetQuizPicker extends StatefulWidget {
 
 class _SheetQuizPickerState extends State<SheetQuizPicker> {
   final _service = SheetCsvService();
+
+  /// The sheet subject the context answered, or null to ask for a whole tab.
+  String? _contextSubject;
 
   String? _subject;
   String? _topic;
@@ -149,6 +169,28 @@ class _SheetQuizPickerState extends State<SheetQuizPicker> {
 
   List<SheetQuestion> get _selected => _pool.take(_count).toList();
 
+  /// The subject's only tab was chosen for the admin, so there is nothing
+  /// left to ask.
+  bool get _topicAutoPicked =>
+      _contextSubject != null &&
+      widget.autoPickOnlyTopic &&
+      SheetSources.topicsFor(_contextSubject).length == 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _contextSubject = SheetSources.subjectMatching(widget.contextSubject);
+    _subject = _contextSubject;
+    if (_topicAutoPicked) {
+      _topic = SheetSources.topicsFor(_contextSubject).single;
+      // After the first frame: loading reports to the parent, which must not
+      // rebuild while this is still being built.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load();
+      });
+    }
+  }
+
   void _emit() => widget.onChanged(
         _subject != null && _topic != null && _count > 0
             ? SheetQuizSelection(
@@ -159,22 +201,20 @@ class _SheetQuizPickerState extends State<SheetQuizPicker> {
             : null,
       );
 
-  Future<void> _onSubjectChanged(String? subject) async {
-    if (subject == _subject) return;
-    setState(() {
-      _subject = subject;
-      _topic = null;
-      _pool = [];
-      _inactiveCount = 0;
-      _count = 0;
-      _loadError = null;
-    });
-    _emit();
-  }
-
   Future<void> _onTopicChanged(String? topic) async {
     if (topic == _topic) return;
     setState(() => _topic = topic);
+    await _load();
+  }
+
+  /// The no-context path: one tab is a subject and a topic together.
+  Future<void> _onTabChanged(String? tab) async {
+    if (tab == null || tab == SheetSources.tabFor(_subject, _topic)) return;
+    final (subject, topic) = SheetSources.partsOf(tab);
+    setState(() {
+      _subject = subject;
+      _topic = topic;
+    });
     await _load();
   }
 
@@ -220,38 +260,61 @@ class _SheetQuizPickerState extends State<SheetQuizPicker> {
     _emit();
   }
 
+  /// What the admin is asked, which depends on how much the context answered.
+  Widget _tabChoice() {
+    if (_contextSubject == null) {
+      return _dropdown<String>(
+        value: SheetSources.tabFor(_subject, _topic),
+        hint: 'Sheet tab',
+        icon: Icons.table_chart_outlined,
+        items: SheetSources.tabs,
+        onChanged: _onTabChanged,
+      );
+    }
+    if (_topicAutoPicked) {
+      return Row(
+        children: [
+          const Icon(Icons.table_chart_outlined,
+              size: 16, color: LmsColors.textGrey),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Sheet tab: ${SheetSources.tabFor(_subject, _topic)}',
+              style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: LmsColors.textDark),
+            ),
+          ),
+        ],
+      );
+    }
+    return _dropdown<String>(
+      value: _topic,
+      hint: 'Topic',
+      icon: Icons.topic_outlined,
+      items: SheetSources.topicsFor(_contextSubject),
+      onChanged: _onTopicChanged,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final topics = SheetSources.topicsFor(_subject);
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _Label('Quiz from Google Sheet'),
+        const _Label('Google Sheet'),
         const SizedBox(height: 4),
         const Text(
-          'Questions are read live from the question-bank spreadsheet. '
-          'No import needed - what the sheet says is what the quiz gets.',
+          'Questions come from the Google Sheet. Edit the sheet to change '
+          'them.',
           style: TextStyle(fontSize: 12, color: LmsColors.textGrey),
         ),
-        const SizedBox(height: 12),
+        // The sheet tabs follow the QBank CSV rules; point to them here too.
+        const QbankSheetRulesNote(),
+        const SizedBox(height: 8),
 
-        _dropdown<String>(
-          value: _subject,
-          hint: 'Select subject',
-          icon: Icons.menu_book_outlined,
-          items: SheetSources.subjects,
-          onChanged: _onSubjectChanged,
-        ),
-        const SizedBox(height: 10),
-
-        _dropdown<String>(
-          value: _topic,
-          hint: _subject == null ? 'Topic (pick a subject first)' : 'Select topic',
-          icon: Icons.topic_outlined,
-          items: topics,
-          onChanged: _subject == null ? null : _onTopicChanged,
-        ),
+        _tabChoice(),
 
         if (_isLoading) ...[
           const SizedBox(height: 14),
@@ -263,7 +326,7 @@ class _SheetQuizPickerState extends State<SheetQuizPicker> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
               SizedBox(width: 10),
-              Text('Reading the sheet...',
+              Text('Loading questions...',
                   style: TextStyle(fontSize: 12.5, color: LmsColors.textGrey)),
             ],
           ),
@@ -292,8 +355,8 @@ class _SheetQuizPickerState extends State<SheetQuizPicker> {
               background: LmsColors.errorBg,
               border: LmsColors.errorBorder,
               icon: Icons.report_problem_outlined,
-              text: 'This tab has no active questions, so a quiz here would '
-                  'serve nothing.',
+              text: 'This tab has no active questions. Add some in the sheet '
+                  'first.',
             )
           else
             QuizRowsPreview(

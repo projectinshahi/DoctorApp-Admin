@@ -173,7 +173,7 @@ class _EditCourseTypeSheetState extends State<_EditCourseTypeSheet> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      widget.isCreateMode ? 'Add Exam Type' : 'Edit Exam Type',
+                      widget.isCreateMode ? 'Add exam type' : 'Edit exam type',
                       style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
@@ -256,7 +256,7 @@ class _EditCourseTypeSheetState extends State<_EditCourseTypeSheet> {
                     ),
                   )
                       : Text(
-                    widget.isCreateMode ? 'Create Exam Type' : 'Save Changes',
+                    widget.isCreateMode ? 'Create exam type' : 'Save changes',
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5),
                   ),
                 ),

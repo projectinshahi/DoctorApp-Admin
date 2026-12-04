@@ -119,8 +119,8 @@ class _TestAttemptsTabState extends State<TestAttemptsTab> {
             : Icons.error_outline_rounded,
         color: notDeployed ? const Color(0xFFB8860B) : LmsColors.error,
         text: notDeployed
-            ? 'This server does not have the attempts endpoint yet — it is '
-                'part of a build that has not been deployed.'
+            ? 'The server has not been updated with the attempts list yet, so '
+                'it cannot be shown here for now.'
             : _error!,
         action: TextButton(onPressed: _load, child: const Text('Retry')),
       );

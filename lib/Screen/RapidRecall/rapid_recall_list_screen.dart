@@ -9,19 +9,15 @@ import '../../widget/shimmer_loading.dart';
 import 'rapid_recall_editor_screen.dart';
 import 'recall_scope_picker.dart';
 
-/// Every deck, filtered the same way the API scopes them.
+/// The decks of one topic (and lesson) of one course + exam type.
 ///
-/// The course page opens it on one topic (and lesson) of one course + exam
-/// type: [scope] is fixed, the scope picker is hidden, and new decks are
-/// filed there. The exam type is NOT sent to the API in that mode - the admin
-/// filter is exact, while students also see decks with no exam type - so
-/// [where] narrows the result the way the student app does.
+/// The course page opens it with a fixed [scope]; new decks are filed there.
+/// The exam type is NOT sent to the API - the admin filter is exact, while
+/// students also see decks with no exam type - so [where] narrows the result
+/// the way the student app does.
 class RapidRecallListScreen extends StatefulWidget {
-  /// Starting filter; with [lockScope] the only one.
-  final RecallScope? scope;
-
-  /// Hides the course / exam type / subject / lesson pickers.
-  final bool lockScope;
+  /// The only filter on the course / exam type / subject / lesson.
+  final RecallScope scope;
 
   /// Client-side narrowing applied after the API answers.
   final bool Function(RapidRecall recall)? where;
@@ -34,8 +30,7 @@ class RapidRecallListScreen extends StatefulWidget {
 
   const RapidRecallListScreen({
     super.key,
-    this.scope,
-    this.lockScope = false,
+    required this.scope,
     this.where,
     this.title,
     this.onChanged,
@@ -49,7 +44,7 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
   final _service = RapidRecallService();
   final _search = TextEditingController();
 
-  late RecallScope _scope = widget.scope ?? const RecallScope();
+  RecallScope get _scope => widget.scope;
   String? _status;
 
   List<RapidRecall> _recalls = const [];
@@ -80,7 +75,7 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
 
     final result = await _service.list(
       courseId: _scope.courseId,
-      courseTypeId: widget.lockScope ? null : _scope.courseTypeId,
+      // No courseTypeId: [RapidRecallListScreen.where] narrows by it.
       chapterId: _scope.chapterId,
       lessonId: _scope.lessonId,
       status: _status,
@@ -110,7 +105,10 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
         builder: (_) => RapidRecallEditorScreen(
           recallId: id,
           // A new deck lands where the admin is looking.
-          initialScope: widget.lockScope ? _scope : null,
+          initialScope: _scope,
+          // The course page fixed the course and exam type.
+          lockCourse: true,
+          lockExamType: true,
         ),
       ),
     );
@@ -216,19 +214,13 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
         const SizedBox(height: 18),
 
         _FilterCard(
-          scope: _scope,
           status: _status,
           searchController: _search,
-          onScopeChanged: (scope) {
-            setState(() => _scope = scope);
-            _load();
-          },
           onStatusChanged: (status) {
             setState(() => _status = status);
             _load();
           },
           onSearchChanged: _searchChanged,
-          showScope: !widget.lockScope,
         ),
         const SizedBox(height: 16),
 
@@ -246,11 +238,9 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
           _Empty(
             icon: Icons.style_outlined,
             title: 'No decks here',
-            body: widget.lockScope && _status == null
+            body: _status == null
                 ? 'Students see nothing here yet. Add the first deck.'
-                : _scope.hasCourse || _status != null
-                ? 'Nothing matches these filters.'
-                : 'Create one to get started.',
+                : 'Nothing matches these filters.',
             action: TextButton(
                 onPressed: () => _openEditor(), child: const Text('New deck')),
           )
@@ -270,25 +260,18 @@ class _RapidRecallListScreenState extends State<RapidRecallListScreen> {
   }
 }
 
+/// Title search and the draft / published filter.
 class _FilterCard extends StatelessWidget {
-  final RecallScope scope;
   final String? status;
   final TextEditingController searchController;
-  final ValueChanged<RecallScope> onScopeChanged;
   final ValueChanged<String?> onStatusChanged;
   final ValueChanged<String> onSearchChanged;
 
-  /// False when the course page has already fixed the scope.
-  final bool showScope;
-
   const _FilterCard({
-    required this.scope,
     required this.status,
     required this.searchController,
-    required this.onScopeChanged,
     required this.onStatusChanged,
     required this.onSearchChanged,
-    this.showScope = true,
   });
 
   @override
@@ -303,10 +286,6 @@ class _FilterCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (showScope) ...[
-            RecallScopePicker(value: scope, onChanged: onScopeChanged),
-            const SizedBox(height: 12),
-          ],
           Wrap(
             spacing: 10,
             runSpacing: 10,

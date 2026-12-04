@@ -201,6 +201,9 @@ class _CourseRecallTabState extends State<CourseRecallTab> {
             courseTypeId: widget.courseTypeId,
             chapterId: _chapterIdOf(topicKey),
           ),
+          // This page already chose them; subject and lesson stay open.
+          lockCourse: true,
+          lockExamType: true,
         ),
       ),
     );
@@ -217,7 +220,6 @@ class _CourseRecallTabState extends State<CourseRecallTab> {
       return RapidRecallListScreen(
         key: ValueKey('recall-${topic.key}-${group.lessonId}'),
         title: group.title,
-        lockScope: true,
         scope: RecallScope(
           courseId: widget.courseId,
           courseTypeId: widget.courseTypeId,

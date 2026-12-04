@@ -40,7 +40,7 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => SubjectTopicProvider()),
       ],
       child: MaterialApp(
-        title: "dr.skm's academy",
+        title: "Dr. SKM's Academy",
         debugShowCheckedModeBanner: false,
         // Material 3 tints every dialog and sheet with
         // colorScheme.surfaceContainerHigh - a lilac-grey, not white. The panel

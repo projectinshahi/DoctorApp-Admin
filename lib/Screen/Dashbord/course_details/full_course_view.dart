@@ -277,7 +277,7 @@ class CourseTypeCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        '${courseType.chapters.length} chapters · $lessonCount lessons',
+                        '${courseType.chapters.length} syllabus items · $lessonCount lessons',
                         style: const TextStyle(
                           fontSize: 12,
                           color: LmsColors.textGrey,
@@ -307,10 +307,10 @@ class CourseTypeCard extends StatelessWidget {
                       if (value == 'delete') onDelete();
                     },
                     itemBuilder: (ctx) => const [
-                      PopupMenuItem(value: 'edit', child: Text('Edit subject')),
+                      PopupMenuItem(value: 'edit', child: Text('Edit exam type')),
                       PopupMenuItem(
                         value: 'delete',
-                        child: Text('Delete subject'),
+                        child: Text('Delete exam type'),
                       ),
                     ],
                   ),
@@ -386,7 +386,7 @@ class CourseTypeCard extends StatelessWidget {
                   ),
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: const Text(
-                    'Add Syllabus',
+                    'Add syllabus',
                     style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                   ),
                 ),
@@ -617,7 +617,7 @@ class _ChapterTileState extends State<ChapterTile> {
                     ),
                   ),
                   child: const Text(
-                    'Add Lesson',
+                    'Add lesson',
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,

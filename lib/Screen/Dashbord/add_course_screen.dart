@@ -295,8 +295,9 @@ class _CourseListAddFormState extends State<CourseListAddForm> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
-                      "No exam types added — this course will show as a single selectable card.",
-                      style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                      "No exam types added yet. Students cannot open this course until it "
+                      "has a published exam type - add them here or later in Settings.",
+                      style: const TextStyle(color: LmsColors.textGrey, fontSize: 13),
                     ),
                   ),
                 ...List.generate(_courseTypeEntries.length, (index) {

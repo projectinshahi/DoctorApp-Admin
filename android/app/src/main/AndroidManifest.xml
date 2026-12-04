@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="admin_drapp"
+        android:label="Dr. SKM&apos;s Academy"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

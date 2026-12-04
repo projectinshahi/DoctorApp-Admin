@@ -9,17 +9,19 @@ import '../../models/admin_test_model.dart';
 import '../../models/course_types_model.dart';
 import '../../models/test_folder_model.dart';
 import '../../services/admin_test_service.dart';
+import '../../widget/csv_format_help.dart';
 import '../../widget/question_image_view.dart';
 import '../../widget/shimmer_loading.dart';
 import 'test_error_table.dart';
+import 'test_images_dialog.dart';
 import 'test_folder_picker.dart';
 
 /// The four steps, in the order the API enforces.
 /// Details -> CSV -> Review -> Publish.
 ///
-/// Images are not uploaded here. A CSV row carries an image URL, not a file,
-/// so a question's picture is referenced by an address the admin already has
-/// - there is nothing for the wizard to do with a file.
+/// Images are uploaded from the upload step ("Images" button, opening
+/// [showTestImagesDialog]); a CSV image cell then holds that file's name, or a
+/// full https:// link.
 enum TestStep { shell, upload, review, publish }
 
 /// Creating a test, as a wizard rather than a form.
@@ -59,6 +61,10 @@ class TestWizardScreen extends StatefulWidget {
   /// Null = Unfiled.
   final int? initialFolderId;
 
+  /// The opener already fixed the exam type (a course page's Mock Tests
+  /// tab), so the create form states it instead of asking again.
+  final bool lockExamType;
+
   const TestWizardScreen({
     super.key,
     required this.courseId,
@@ -69,6 +75,7 @@ class TestWizardScreen extends StatefulWidget {
     this.startAt = TestStep.shell,
     this.folderTree,
     this.initialFolderId,
+    this.lockExamType = false,
   });
 
   @override
@@ -112,6 +119,10 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
 
   /// `?allowMissingImages=true`. Off by default - see the service.
   bool _allowMissingImages = false;
+
+  /// Images were added or removed since the picked CSV was last sent, so its
+  /// image names are worth checking again.
+  bool _imagesChanged = false;
 
   // ── Step 3 state ─────────────────────────────────────────────────
   TestPreview? _preview;
@@ -236,7 +247,10 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
     final name = _pickedFileName;
     if (bytes == null || name == null || _test == null) return;
 
-    setState(() => _isBusy = true);
+    setState(() {
+      _isBusy = true;
+      _imagesChanged = false;
+    });
     final result = await _service.uploadQuestions(
       testId: _test!.id,
       bytes: bytes,
@@ -265,6 +279,16 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
   ///
   /// Only offered while `canEditScoring` - the server freezes the count once a
   /// student has started, and a button that always 409s is worse than none.
+  /// Opens the Images window. Afterwards, if a CSV was already picked and an
+  /// image was added or removed, [_imagesChanged] offers to check it again.
+  Future<void> _openImages() async {
+    final test = _test;
+    if (test == null) return;
+    final changed = await showTestImagesDialog(context, test: test);
+    if (!mounted || !changed) return;
+    setState(() => _imagesChanged = true);
+  }
+
   Future<void> _setTotalQuestions(int total) async {
     if (_test == null) return;
     setState(() => _isBusy = true);
@@ -469,8 +493,12 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
               const SizedBox(height: 16),
             ],
 
-            _examTypeDropdown(),
-            const SizedBox(height: 6),
+            // From an exam type's Mock Tests tab the answer is already
+            // known; the hint below names it.
+            if (!(widget.lockExamType && _courseTypeId != null)) ...[
+              _examTypeDropdown(),
+              const SizedBox(height: 6),
+            ],
             _Hint(
               _courseTypeId == null
                   ? 'Pick the exam this paper is for. Only students who chose '
@@ -707,7 +735,29 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
           ),
           const SizedBox(height: 16),
 
-          Row(
+          // Said before the file is chosen, not only after it is refused.
+          const Text(
+            'Before choosing a file, check it follows the Mock Test format: '
+            'option_a to option_d filled on every row, and correct_option is '
+            'the option LETTER (A-F), not a number.',
+            style: TextStyle(
+                fontSize: 12.5, height: 1.4, color: LmsColors.textDark),
+          ),
+          const SizedBox(height: 6),
+          // Pictures go up first, so their names resolve when the CSV does.
+          const Text(
+            'Questions with pictures? Click Images first and upload them, then '
+            'type each file name (e.g. ecg1.png) in the CSV image columns - or '
+            'paste a full https:// link.',
+            style: TextStyle(
+                fontSize: 12.5, height: 1.4, color: LmsColors.textGrey),
+          ),
+          const SizedBox(height: 10),
+
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               _PrimaryButton(
                 label: _pickedFileName == null ? 'Choose CSV file' : 'Choose another file',
@@ -715,14 +765,42 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
                 onPressed: _pickAndUpload,
                 icon: Icons.upload_file_rounded,
               ),
-              const SizedBox(width: 12),
-              TextButton.icon(
-                onPressed: _showTemplate,
-                icon: const Icon(Icons.description_outlined, size: 17),
-                label: const Text('CSV format'),
+              OutlinedButton.icon(
+                onPressed: _isBusy ? null : _openImages,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: LmsColors.primary,
+                  side: const BorderSide(color: LmsColors.primary),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11)),
+                ),
+                icon: const Icon(Icons.image_outlined, size: 17),
+                label: const Text('Images',
+                    style:
+                        TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
               ),
+              const CsvFormatHelpButton(kind: CsvFormatKind.test),
             ],
           ),
+
+          // After images were added or removed, the picked CSV can be sent
+          // again without finding it in the file dialog.
+          if (_imagesChanged && _pickedBytes != null) ...[
+            const SizedBox(height: 12),
+            _UploadBanner(
+              color: LmsColors.primary,
+              icon: Icons.image_outlined,
+              title: 'Images updated',
+              body: 'Upload $_pickedFileName again so its image names are '
+                  'matched to the new images.',
+              action: _BannerButton(
+                label: 'Check the CSV again',
+                busy: _isBusy,
+                onPressed: _sendPickedFile,
+              ),
+            ),
+          ],
 
           if (_pickedFileName != null) ...[
             const SizedBox(height: 14),
@@ -749,7 +827,7 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
               icon: Icons.info_outline_rounded,
               title: 'This file has $_pickedRowCount of '
                   '${_test!.totalQuestions} questions',
-              body: 'It will still import. The test cannot be published until '
+              body: 'It can still be uploaded. The test cannot be published until '
                   'it holds all ${_test!.totalQuestions}.',
               action: _test!.canEditScoring
                   ? _BannerButton(
@@ -772,7 +850,7 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
               icon: result.hasWarnings
                   ? Icons.warning_amber_rounded
                   : Icons.check_circle_rounded,
-              title: 'Imported ${result.imported} question'
+              title: 'Uploaded ${result.imported} question'
                   '${result.imported == 1 ? '' : 's'}'
                   '${result.hasWarnings ? ', ${result.warnings.length} to check' : ''}',
               // The server's own sentence, not a reworded one.
@@ -785,6 +863,7 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
             TestErrorTable(
               issues: result.issues,
               nothingWasSaved: !result.isSuccess,
+              onUploadImages: _isBusy ? null : _openImages,
             ),
           ],
 
@@ -795,7 +874,7 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
               result.blocking.any((i) => i.field.toLowerCase().contains('image'))) ...[
             const SizedBox(height: 14),
             _BannerButton(
-              label: 'Import anyway, without those images',
+              label: 'Upload anyway, without those images',
               busy: _isBusy,
               onPressed: () {
                 setState(() => _allowMissingImages = true);
@@ -812,52 +891,6 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
               onPressed: () => _loadPreview(advance: true),
             ),
           ],
-        ],
-      ),
-    );
-  }
-
-  void _showTemplate() {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('CSV format'),
-        content: const SingleChildScrollView(
-          child: Text(
-            'Header row, then one row per question:\n\n'
-            'question_text,option_a,option_b,option_c,option_d,'
-            'correct_option,explanation,section,question_image_url\n\n'
-            'Optional extra columns: question_order, option_e, option_f '
-            '(a fifth and sixth option). The full template is '
-            'test-questions-template.csv in the backend repository.\n\n'
-            'correct_option is the letter of the right option: A to D, or '
-            'E / F when those options are filled.\n\n'
-            'section groups questions into named parts of the paper. '
-            'Optional - leave it blank for an ungrouped test.\n\n'
-            'IMAGES. question_image_url takes either form, and '
-            'question_image_filename is the same column under another name '
-            '(case-insensitive). Both apply to option_a_image_url through '
-            'option_d_image_url too.\n\n'
-            'https://res.cloudinary.com/.../ecg.svg\n'
-            '    A full address. Always works, from any host.\n\n'
-            'ecg.svg\n'
-            '    A file name. Works only if an image of that name was '
-            'uploaded to THIS test; otherwise the file is refused.\n\n'
-            'If you have no uploaded images, use full https:// links, or tick '
-            '"Import now, add images later" to bring those rows in without '
-            'their pictures.\n\n'
-            'A question can be an image with no text, and so can an option. '
-            'Leave question_text blank and fill question_image_url. Only a '
-            'row with neither is an error.\n\n'
-            'Wrap any field containing a comma in double quotes:\n'
-            '"A 54-year-old, previously well, presents with...",...\n\n'
-            'To include a double quote inside a quoted field, double it: "".',
-            style: TextStyle(fontSize: 12.5, height: 1.5, fontFamily: 'monospace'),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
         ],
       ),
     );
@@ -1369,7 +1402,7 @@ class _PreviewCard extends StatelessWidget {
 /// students see the paper, and an option that silently renders as nothing is
 /// exactly the defect this step exists to catch.
 /// A one-line outcome banner above the error table.
-/// "Import now, add images later" -> `?allowMissingImages=true`.
+/// "Upload now, add images later" -> `?allowMissingImages=true`.
 ///
 /// Off by default. Worded as what it costs rather than what it enables: the
 /// rows import, but every question that needed a diagram arrives without one.
@@ -1410,16 +1443,16 @@ class _AllowMissingImagesBox extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Import now, add images later',
+                  const Text('Upload now, add images later',
                       style: TextStyle(
                           fontSize: 13, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 2),
                   Text(
                     value
-                        ? 'Rows whose image cannot be found will import with no '
+                        ? 'Rows whose image cannot be found will be added with no '
                             'image, listed as warnings to fix later.'
                         : 'An image the server cannot find stops the whole '
-                            'file. Tick this to import those rows without it.',
+                            'file. Tick this to add those rows without it.',
                     style: const TextStyle(
                         fontSize: 12, height: 1.35, color: LmsColors.textGrey),
                   ),

@@ -7,6 +7,7 @@ import '../core/const/api_constant.dart';
 import '../core/const/local_storegae.dart';
 import '../models/admin_test_model.dart';
 import '../models/test_results_model.dart';
+import 'upload_media_type.dart';
 
 /// Result of a CSV upload.
 ///
@@ -316,6 +317,9 @@ class TestListResult {
 /// BOARD    GET    /api/admin/tests/:id/leaderboard
 /// LIVE     GET    /api/admin/test-attempts/in-progress
 /// DELETE   DELETE /api/admin/tests/:id[?deleteAttempts=true]
+/// IMAGES   GET    /api/admin/tests/:id/images
+/// IMG-UP   POST   /api/admin/tests/:id/images   (multipart, field "images", many)
+/// IMG-DEL  DELETE /api/admin/tests/:id/images/:imageId
 class AdminTestService {
   static const String _baseUrl = ApiConstant.baseUrl;
   static const Duration _timeout = Duration(seconds: 30);
@@ -928,4 +932,308 @@ class AdminTestService {
     T Function(Map<String, dynamic>) parse,
   ) =>
       _rawList(decoded, keys).map(parse).toList();
+
+  // ── Images ───────────────────────────────────────────────────────
+  //
+  // A CSV image cell holds either a full https:// link or the file name of an
+  // image uploaded here. The server matches the name case-insensitively,
+  // extension included (ecg1.png = ECG1.PNG, but not ecg1 or ecg1.jpg).
+
+  /// The images already on this test, oldest first.
+  Future<TestImageListResult> listImages(int testId) async {
+    final decoded =
+        await _get('/admin/tests/$testId/images', 'load the images');
+    if (decoded.error != null) return TestImageListResult.failure(decoded.error!);
+    return TestImageListResult.success(
+      _listOf(decoded.body, const ['images', 'data'], TestImage.fromJson),
+    );
+  }
+
+  /// Uploads [files] in small batches so a big folder shows progress and no
+  /// single request runs into the timeout. [onProgress] gets (done, total)
+  /// after each batch.
+  ///
+  /// Run the files through [planTestImageUpload] first: the server refuses a
+  /// whole request when one file in it is too big or of the wrong type, so
+  /// those must never be sent.
+  Future<TestImageUploadOutcome> uploadImages(
+    int testId,
+    List<TestImagePick> files, {
+    void Function(int done, int total)? onProgress,
+  }) async {
+    final token = await _token();
+    if (token == null) {
+      return TestImageUploadOutcome(failed: [
+        for (final f in files)
+          TestImageRejection(f.name, 'Session expired. Please log in again.'),
+      ]);
+    }
+
+    final uploaded = <TestImage>[];
+    final failed = <TestImageRejection>[];
+    var done = 0;
+    onProgress?.call(0, files.length);
+
+    for (final batch in batchTestImages(files)) {
+      try {
+        final request = http.MultipartRequest(
+          'POST',
+          Uri.parse('$_baseUrl/admin/tests/$testId/images'),
+        )..headers['Authorization'] = 'Bearer $token';
+        for (final file in batch) {
+          // contentType matters: without it the part is
+          // application/octet-stream and the server refuses a valid PNG.
+          request.files.add(http.MultipartFile.fromBytes(
+            'images',
+            file.bytes ?? Uint8List(0),
+            filename: file.name,
+            contentType: uploadMediaType(file.name),
+          ));
+        }
+
+        final streamed = await request.send().timeout(_uploadTimeout);
+        final response = await http.Response.fromStream(streamed);
+        final decoded = _tryDecode(response.body);
+
+        final ok = decoded is Map ? decoded['uploaded'] : null;
+        final bad = decoded is Map ? decoded['errors'] : null;
+        if (ok is List || bad is List) {
+          // The per-file answer, on a 200 (some went up) or a 400 (none did).
+          for (final row in (ok is List ? ok : const [])
+              .whereType<Map<String, dynamic>>()) {
+            uploaded.add(TestImage.fromJson(row));
+          }
+          for (final row in (bad is List ? bad : const [])
+              .whereType<Map<String, dynamic>>()) {
+            failed.add(TestImageRejection(
+              '${row['filename'] ?? ''}',
+              '${row['message'] ?? 'Upload failed'}',
+            ));
+          }
+        } else {
+          // The whole batch was refused (locked test, session, wrong type).
+          final message = _messageFrom(
+              decoded, response.statusCode, 'upload the images');
+          failed.addAll(batch.map((f) => TestImageRejection(f.name, message)));
+        }
+      } catch (e) {
+        failed.addAll(batch.map((f) =>
+            TestImageRejection(f.name, 'Could not reach the server. Try again.')));
+      }
+      done += batch.length;
+      onProgress?.call(done, files.length);
+    }
+
+    return TestImageUploadOutcome(uploaded: uploaded, failed: failed);
+  }
+
+  /// Refused with the question numbers when a question still uses the image.
+  Future<({bool isSuccess, String? errorMessage})> deleteImage(
+      int testId, int imageId) async {
+    final token = await _token();
+    if (token == null) {
+      return (isSuccess: false, errorMessage: 'Session expired. Please log in again.');
+    }
+    try {
+      final response = await http
+          .delete(
+            Uri.parse('$_baseUrl/admin/tests/$testId/images/$imageId'),
+            headers: _headers(token),
+          )
+          .timeout(_timeout);
+      if (response.statusCode == 200 || response.statusCode == 204) {
+        return (isSuccess: true, errorMessage: null);
+      }
+      return (
+        isSuccess: false,
+        errorMessage: _messageFrom(
+            _tryDecode(response.body), response.statusCode, 'delete the image'),
+      );
+    } catch (e) {
+      return (isSuccess: false, errorMessage: 'Could not reach the server: $e');
+    }
+  }
+}
+
+// ── Test images: model and the checks made before uploading ──────────────
+
+/// File types the server accepts (test.routes.js imageUpload fileFilter).
+const List<String> kTestImageExtensions = ['jpg', 'jpeg', 'png', 'webp', 'svg'];
+
+/// Per image, enforced by the server too.
+const int kTestImageMaxBytes = 2 * 1024 * 1024;
+
+/// Most images the server takes in one upload.
+const int kTestImageMaxPerUpload = 200;
+
+/// One image on a test.
+class TestImage {
+  final int id;
+  final String url;
+
+  /// The name to type in the CSV.
+  final String originalFilename;
+  final int? bytes;
+
+  const TestImage({
+    required this.id,
+    required this.url,
+    required this.originalFilename,
+    this.bytes,
+  });
+
+  /// Reads both the list shape (`id`) and the upload shape (`imageId`).
+  factory TestImage.fromJson(Map<String, dynamic> json) => TestImage(
+        id: ((json['id'] ?? json['imageId']) as num?)?.toInt() ?? 0,
+        url: (json['url'] ?? '') as String,
+        originalFilename: (json['originalFilename'] ?? '') as String,
+        bytes: (json['bytes'] as num?)?.toInt(),
+      );
+}
+
+class TestImageListResult {
+  final bool isSuccess;
+  final List<TestImage> images;
+  final String? errorMessage;
+
+  const TestImageListResult._(
+      {required this.isSuccess, this.images = const [], this.errorMessage});
+
+  factory TestImageListResult.success(List<TestImage> images) =>
+      TestImageListResult._(isSuccess: true, images: images);
+
+  factory TestImageListResult.failure(String message) =>
+      TestImageListResult._(isSuccess: false, errorMessage: message);
+}
+
+/// A file the admin picked. [bytes] is null only in tests.
+class TestImagePick {
+  final String name;
+  final int size;
+  final Uint8List? bytes;
+
+  const TestImagePick({required this.name, required this.size, this.bytes});
+}
+
+/// A file that was not uploaded, and why, in plain words.
+class TestImageRejection {
+  final String name;
+  final String reason;
+
+  const TestImageRejection(this.name, this.reason);
+}
+
+class TestImageUploadOutcome {
+  final List<TestImage> uploaded;
+  final List<TestImageRejection> failed;
+
+  const TestImageUploadOutcome({
+    this.uploaded = const [],
+    this.failed = const [],
+  });
+}
+
+/// What to send and what to refuse before anything leaves the machine.
+class TestImageUploadPlan {
+  final List<TestImagePick> accepted;
+  final List<TestImageRejection> rejected;
+
+  /// Set when nothing should be sent at all (too many files).
+  final String? stopMessage;
+
+  const TestImageUploadPlan({
+    this.accepted = const [],
+    this.rejected = const [],
+    this.stopMessage,
+  });
+}
+
+String _mb(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(1);
+
+/// Checks picked files against the server's rules: JPG/PNG/WebP/SVG, 2 MB
+/// each, at most 200 at a time. Also refuses a name already on the test (or
+/// picked twice): the server would keep both, and then a CSV cell with that
+/// name matches two images and the row is refused.
+TestImageUploadPlan planTestImageUpload(
+  List<TestImagePick> picked, {
+  Iterable<String> existingNames = const [],
+}) {
+  if (picked.length > kTestImageMaxPerUpload) {
+    return TestImageUploadPlan(
+      stopMessage: 'You picked ${picked.length} images. Upload at most '
+          '$kTestImageMaxPerUpload at a time - pick fewer, then upload the '
+          'rest in a second go.',
+    );
+  }
+
+  final taken = existingNames.map((n) => n.toLowerCase()).toSet();
+  final seen = <String>{};
+  final accepted = <TestImagePick>[];
+  final rejected = <TestImageRejection>[];
+
+  for (final file in picked) {
+    final key = file.name.toLowerCase();
+    final dot = key.lastIndexOf('.');
+    final ext = dot < 0 ? '' : key.substring(dot + 1);
+
+    String? reason;
+    if (!kTestImageExtensions.contains(ext)) {
+      reason = 'Not a picture the app accepts. Use JPG, PNG, WebP or SVG.';
+    } else if (file.size > kTestImageMaxBytes) {
+      reason = 'Too big (${_mb(file.size)} MB). Each image must be 2 MB or '
+          'smaller.';
+    } else if (file.size == 0) {
+      reason = 'The file is empty.';
+    } else if (taken.contains(key)) {
+      reason = 'Already on this test. Delete the old one first if you want '
+          'to replace it.';
+    } else if (seen.contains(key)) {
+      reason = 'Picked twice. Only the first one is uploaded.';
+    }
+
+    if (reason != null) {
+      rejected.add(TestImageRejection(file.name, reason));
+    } else {
+      seen.add(key);
+      accepted.add(file);
+    }
+  }
+
+  return TestImageUploadPlan(accepted: accepted, rejected: rejected);
+}
+
+/// Splits an upload into requests of at most [maxFiles] files and about
+/// [maxBytes] in total (a single file is never split).
+List<List<TestImagePick>> batchTestImages(
+  List<TestImagePick> files, {
+  int maxFiles = 10,
+  int maxBytes = 8 * 1024 * 1024,
+}) {
+  final batches = <List<TestImagePick>>[];
+  var current = <TestImagePick>[];
+  var size = 0;
+  for (final file in files) {
+    if (current.isNotEmpty &&
+        (current.length >= maxFiles || size + file.size > maxBytes)) {
+      batches.add(current);
+      current = <TestImagePick>[];
+      size = 0;
+    }
+    current.add(file);
+    size += file.size;
+  }
+  if (current.isNotEmpty) batches.add(current);
+  return batches;
+}
+
+/// A CSV problem that uploading images can fix: a file name that matched no
+/// image on the test, or matched two of them. Errors and the "imported
+/// without an image" warnings both count; a link from another site does not.
+bool isMissingTestImageIssue(TestUploadIssue issue) {
+  if (!issue.field.toLowerCase().contains('image')) return false;
+  final m = issue.message.toLowerCase();
+  return m.contains('no image with that name') ||
+      m.contains('no images have been uploaded') ||
+      m.contains('imported without an image') ||
+      m.contains('uploaded images are both named');
 }

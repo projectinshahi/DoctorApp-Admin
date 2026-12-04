@@ -18,10 +18,24 @@ class RapidRecallEditorScreen extends StatefulWidget {
   final int? recallId;
 
   /// Where a NEW deck is filed when the editor opens - the course page passes
-  /// the course, exam type and topic the admin is browsing. Still editable.
+  /// the course, exam type and topic the admin is browsing.
   final RecallScope? initialScope;
 
-  const RapidRecallEditorScreen({super.key, this.recallId, this.initialScope});
+  /// The opener already fixed the course / exam type of a NEW deck (a course
+  /// page), so the form states them on one read-only line instead of asking
+  /// again; subject and lesson stay selectable. Like the test wizard's
+  /// `lockExamType`. An existing deck is always locked to its own course and
+  /// exam type, whatever these say.
+  final bool lockCourse;
+  final bool lockExamType;
+
+  const RapidRecallEditorScreen({
+    super.key,
+    this.recallId,
+    this.initialScope,
+    this.lockCourse = false,
+    this.lockExamType = false,
+  });
 
   @override
   State<RapidRecallEditorScreen> createState() =>
@@ -55,6 +69,11 @@ class _RapidRecallEditorScreenState extends State<RapidRecallEditorScreen> {
   String? _courseError;
 
   bool get _isNew => widget.recallId == null;
+
+  /// A new deck follows the opener; an existing one is locked to whatever it
+  /// is filed under (the picker only locks a field that holds a value).
+  bool get _lockCourse => _isNew ? widget.lockCourse : true;
+  bool get _lockExamType => _isNew ? widget.lockExamType : true;
 
   @override
   void initState() {
@@ -311,7 +330,13 @@ class _RapidRecallEditorScreenState extends State<RapidRecallEditorScreen> {
                         const _Label('Where this deck is filed'),
                         const SizedBox(height: 3),
                         Text(
-                          _isNew
+                          _isNew && _lockCourse && _scope.hasCourse
+                              ? 'The course${_lockExamType && _scope.courseTypeId != null ? ' and exam type come' : ' comes'} '
+                                  'from the page you opened this from. The '
+                                  'subject and the lesson each narrow who sees '
+                                  'the deck, and either may be left empty. A '
+                                  'subject is a chapter of the exam type.'
+                              : _isNew
                               ? 'Only the course is required. The exam type, '
                                   'the subject and the lesson each narrow who '
                                   'sees the deck, and any of them may be left '
@@ -333,6 +358,8 @@ class _RapidRecallEditorScreenState extends State<RapidRecallEditorScreen> {
                           requireCourse: true,
                           courseError: _courseError,
                           enabled: !_isSaving && _isNew,
+                          lockCourse: _lockCourse,
+                          lockExamType: _lockExamType,
                           onChanged: (scope) => setState(() {
                             _scope = scope;
                             _courseError = null;

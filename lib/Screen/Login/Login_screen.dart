@@ -52,7 +52,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(adminProvider.errorMessage ?? 'Login failed'),
+          content: Text(adminProvider.errorMessage ?? 'Sign-in failed'),
         ),
       );
     }
@@ -113,7 +113,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                     ),
                     const SizedBox(width: 12),
                     Text(
-                      "dr.skm's academy",
+                      "Dr. SKM's Academy",
                       style: TextStyle(
                         fontSize: brandFontSize,
                         fontWeight: FontWeight.w800,
@@ -244,7 +244,28 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                             Align(
                               alignment: Alignment.centerRight,
                               child: TextButton(
-                                onPressed: () {},
+                                // There is no admin password reset on the
+                                // server, so the link explains who can help
+                                // instead of doing nothing.
+                                onPressed: () => showDialog<void>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('Forgot your password?'),
+                                    content: const Text(
+                                      'Admin passwords cannot be reset from this '
+                                      'page. Ask the person who manages admin '
+                                      'accounts to set a new one for you, then '
+                                      'change it under Account settings once you '
+                                      'are signed in.',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(ctx),
+                                        child: const Text('OK'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                                 style: TextButton.styleFrom(
                                   padding: EdgeInsets.zero,
                                   minimumSize: const Size(0, 32),
@@ -287,7 +308,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                   ),
                                 )
                                     : const Text(
-                                  'Admin Login',
+                                  'Sign in',
                                   style: TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w700,

@@ -1,6 +1,5 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../core/theam/theam_dart.dart';
 import '../models/quiz_model.dart';
@@ -8,6 +7,7 @@ import '../models/sheet_row_model.dart';
 import '../services/quiz_service.dart';
 import '../services/sheet_csv_service.dart';
 import '../services/sheet_question_sync_service.dart';
+import 'csv_format_help.dart';
 import 'sheet_quiz_picker.dart';
 
 /// QBank questions from a .csv file instead of the Google Sheet.
@@ -49,99 +49,13 @@ Future<PickedQuestionCsv?> pickQuestionCsv() async {
 }
 
 /// The header row plus one example question, for "Copy template".
-/// Same content as DoctorApp-Backend/qbank-questions-template.csv.
-String get qbankCsvTemplate => '${kQuestionCsvColumns.join(',')}\n'
-    'Which leads show an inferior wall MI?,,medium,1,0,'
-    '"II, III and aVF face the inferior wall.",cardiology,active,'
-    '"II, III, aVF",,"V1-V4",,"I, aVL, V5, V6",,V7-V9,,,,,,1,\n';
+/// Same content as DoctorApp-Backend/qbank-questions-template.csv; the rules
+/// and template live in csv_format_help.dart.
+String get qbankCsvTemplate => kQbankCsvFormat.template;
 
-/// The "CSV format" help: the header row to copy and the rules a row must
-/// meet.
-Future<void> showQuestionCsvFormat(BuildContext context) {
-  return showDialog<void>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text('QBank CSV format'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'The same columns as a tab of the question-bank Google Sheet, '
-                'so a tab saved with File > Download > CSV works as it is. '
-                'First row = this header (any column order):',
-                style: TextStyle(fontSize: 12.5, height: 1.45),
-              ),
-              const SizedBox(height: 8),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: LmsColors.bg,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: LmsColors.border),
-                ),
-                child: SelectableText(
-                  kQuestionCsvColumns.join(','),
-                  style: const TextStyle(
-                      fontSize: 11.5, height: 1.4, fontFamily: 'monospace'),
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Then one row per question:\n'
-                '- question_text: required.\n'
-                '- option1 to option6: at least 4 options (option1-option4), '
-                'at most 6, filled in order with no gaps. '
-                'optionN_image_url is an optional picture link for that '
-                'option.\n'
-                '- correct_option: the NUMBER of the right option, 1 to 6 '
-                '(not a letter).\n'
-                '- difficulty: easy, medium or hard (blank = medium).\n'
-                '- marks_correct / marks_incorrect: numbers, e.g. 1 and '
-                '-0.25 (blank = 1 and 0).\n'
-                '- tags: comma separated, inside double quotes.\n'
-                '- status: active (blank = active). Other values are left '
-                'out.\n'
-                '- question_image_url, explanation, question_id: optional '
-                '(question_id is ignored).\n\n'
-                'Wrap any value containing a comma in double quotes. '
-                'Questions whose text is already in the same subject and '
-                'topic are skipped, not duplicated.\n\n'
-                'If any row has a problem, nothing is saved and every problem '
-                'is listed by its row number (the header is row 1). '
-                'The template file is qbank-questions-template.csv in the '
-                'backend repository.',
-                style: TextStyle(fontSize: 12.5, height: 1.45),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton.icon(
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: qbankCsvTemplate));
-            if (ctx.mounted) {
-              ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
-                content: Text('Template copied. Paste it into a spreadsheet '
-                    'or a .csv file.'),
-              ));
-            }
-          },
-          icon: const Icon(Icons.copy_rounded, size: 16),
-          label: const Text('Copy template'),
-        ),
-        TextButton(
-            onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-      ],
-    ),
-  );
-}
+/// The QBank "Upload format / rules" help (csv_format_help.dart).
+Future<void> showQuestionCsvFormat(BuildContext context) =>
+    showCsvFormatHelp(context, CsvFormatKind.qbank);
 
 /// Every problem in a refused file, by row.
 class CsvIssueList extends StatelessWidget {
@@ -211,6 +125,11 @@ class CsvIssueList extends StatelessWidget {
           if (issues.length > shown.length)
             Text('...and ${issues.length - shown.length} more',
                 style: const TextStyle(fontSize: 12, color: LmsColors.error)),
+          const SizedBox(height: 6),
+          // The list says what is wrong; the format says what right looks
+          // like. Both are needed to fix a file.
+          const CsvFormatHelpButton(
+              kind: CsvFormatKind.qbank, label: 'View format'),
         ],
       ),
     );
@@ -300,7 +219,16 @@ class _CsvQuizPickerState extends State<CsvQuizPicker> {
           'Questions already there are not duplicated.',
           style: const TextStyle(fontSize: 12, color: LmsColors.textGrey),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
+        // Said before the file is chosen, not only after it is refused.
+        const Text(
+          'Before choosing a file, check it follows the QBank format: '
+          'question_text, option1 to option4 and correct_option filled on '
+          'every row, and correct_option is the option NUMBER (1-6), not a '
+          'letter.',
+          style: TextStyle(fontSize: 12, color: LmsColors.textDark, height: 1.4),
+        ),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 10,
           runSpacing: 8,
@@ -318,11 +246,7 @@ class _CsvQuizPickerState extends State<CsvQuizPicker> {
                   style: const TextStyle(
                       fontSize: 12.5, fontWeight: FontWeight.w700)),
             ),
-            TextButton.icon(
-              onPressed: () => showQuestionCsvFormat(context),
-              icon: const Icon(Icons.description_outlined, size: 17),
-              label: const Text('CSV format'),
-            ),
+            const CsvFormatHelpButton(kind: CsvFormatKind.qbank),
           ],
         ),
         if (file != null) ...[
@@ -378,11 +302,8 @@ Future<bool> uploadCsvToQuiz(BuildContext context, Quiz quiz) async {
           constraints: const BoxConstraints(maxWidth: 560),
           child: SingleChildScrollView(child: CsvIssueList(issues: parse.issues)),
         ),
+        // "View format" is inside the issue list itself.
         actions: [
-          TextButton(
-            onPressed: () => showQuestionCsvFormat(ctx),
-            child: const Text('CSV format'),
-          ),
           TextButton(
               onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
         ],

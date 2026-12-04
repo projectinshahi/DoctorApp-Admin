@@ -66,6 +66,25 @@ class SheetSources {
     return tabs.contains(tab) ? tab : null;
   }
 
+  /// The sheet subject whose name is [name], ignoring case and spacing, or
+  /// null. Used to pick the tab for the chapter the lesson form was opened
+  /// from ("internal  med" -> "Internal Med"), so the admin is not asked for
+  /// a subject they already chose by opening that chapter.
+  static String? subjectMatching(String? name) {
+    final wanted = _normalise(name);
+    if (wanted.isEmpty) return null;
+    for (final subject in subjects) {
+      if (_normalise(subject) == wanted) return subject;
+    }
+    return null;
+  }
+
+  static String _normalise(String? s) =>
+      (s ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  /// A tab title as (subject, topic).
+  static (String, String) partsOf(String tab) => _split(tab);
+
   /// Splits on the FIRST " - " only: subjects never contain it, topics might.
   static (String, String) _split(String tab) {
     final at = tab.indexOf(' - ');

@@ -4,10 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theam/theam_dart.dart';
+import '../../core/utils/text_case.dart';
 import '../../provider/lesson_upload_provider.dart';
 import '../../services/lesson_services.dart';
-import '../../models/question_bank_model.dart';
-import '../../services/subject_topic_service.dart';
 import '../../services/lesson_upload_service.dart';
 import '../../models/lesson_detail_model.dart';
 import '../../models/quiz_model.dart';
@@ -16,6 +15,7 @@ import '../../services/sheet_question_sync_service.dart';
 import '../../models/sheet_row_model.dart';
 import '../../widget/csv_question_upload.dart';
 import '../../widget/sheet_quiz_picker.dart';
+import 'lesson_type_ui.dart';
 
 /// A media slot on the lesson sheet, in one of four states: waiting for a
 /// file, uploading, attached, or failed.
@@ -340,6 +340,8 @@ Future<bool?> showAddEditLessonSheet(
       int? initialDisplayOrder,
       int? initialSubjectId,
       String? chapterTitle,
+      bool lockType = false,
+      String noun = 'lesson',
     }) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -372,6 +374,8 @@ Future<bool?> showAddEditLessonSheet(
           initialDisplayOrder: initialDisplayOrder,
           initialSubjectId: initialSubjectId,
           chapterTitle: chapterTitle,
+          lockType: lockType,
+          noun: noun,
         ),
       );
     },
@@ -400,16 +404,31 @@ class _AddEditLessonSheet extends StatefulWidget {
   final Set<int> initialPlanIds; // NEW
   final List<LessonPlanSummary> initialPlans; // NEW
   final int? initialDisplayOrder;
+
+  /// Resent unchanged on save. Never asked for here: the lesson is always
+  /// opened from inside its chapter, and the server does not store a lesson
+  /// subject anyway (a quiz lesson is filtered by its quiz's subject).
   final int? initialSubjectId;
 
   /// The chapter's title (a QBank "topic"). A quiz built from a CSV file is
   /// saved in the question bank under subject = this, topic = the lesson
-  /// title. Null falls back to the lesson title for both.
+  /// title. Null falls back to the lesson title for both. The Google Sheet
+  /// picker also uses it to choose the sheet subject without asking.
   final String? chapterTitle;
+
+  /// The screen that opened the form already decided the type (QBank = quiz,
+  /// Videos = video), so the "Primary Type" chips are hidden.
+  final bool lockType;
+
+  /// What the opening screen calls this lesson ("MCQ subject" in QBank,
+  /// "video" in Videos), used in the heading and the add button.
+  final String noun;
 
   const _AddEditLessonSheet({
     required this.chapterId,
     this.chapterTitle,
+    this.lockType = false,
+    this.noun = 'lesson',
     this.courseId, // NEW
     this.lessonId,
     this.initialTitle,
@@ -455,11 +474,9 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
   late LessonAccessType _accessType;
   late LessonStatus _status; // NEW
 
-  /// Optional, and for filtering only - it does not change what a student
-  /// sees, and a quiz lesson without one falls back to its quiz's subject.
+  /// No longer asked for - see [_AddEditLessonSheet.initialSubjectId]. Kept so
+  /// a save sends exactly what it did before.
   int? _subjectId;
-  List<Subject> _subjects = const [];
-  bool _loadingSubjects = false;
 
   // Premium plan picker - a lesson can require any number of plans; empty
   // means "any active subscription".
@@ -556,7 +573,6 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
     _accessType = widget.initialAccessType ?? LessonAccessType.free;
     _status = widget.initialStatus ?? LessonStatus.draft; // NEW
     _subjectId = widget.initialSubjectId;
-    if (widget.courseId != null) _loadSubjects(widget.courseId!);
     _planIds = {...widget.initialPlanIds}; // NEW
 
     _videoUrl = widget.initialVideoUrl;
@@ -613,24 +629,14 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
     });
   }
 
-  /// The same course-scoped list the Rapid Recall form uses, so the subject
-  /// tagged here is one that form can actually filter by.
-  Future<void> _loadSubjects(int courseId) async {
-    setState(() => _loadingSubjects = true);
-    final result =
-        await SubjectTopicService().getCourseSubjects(courseId: courseId);
-    if (!mounted) return;
-    setState(() {
-      _loadingSubjects = false;
-      _subjects = result.isSuccess ? result.subjects : const [];
-    });
-  }
-
   Future<void> _pickThumbnail() async {
     final provider = context.read<LessonUpdateProvider>();
 
+    // The server takes JPG, PNG or WebP only (thumbnailUpload in the
+    // backend's lessonUpload middleware), so GIF/HEIC are not offered.
     final result = await FilePicker.platform.pickFiles(
-      type: FileType.image,
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
       withData: true,
     );
     if (result == null || result.files.single.bytes == null) return;
@@ -835,7 +841,7 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
       } else {
         if (_quizDraft == null && _linkedQuizId == null) {
           setState(() => _quizValidationError =
-              'Pick a subject and topic with at least one active question.');
+              'Choose a sheet tab that has questions.');
           return;
         }
         final draft = _quizDraft;
@@ -975,12 +981,12 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  _isEditMode ? 'Edit Lesson' : 'Add Lesson',
+                  _isEditMode ? 'Edit ${widget.noun}' : 'Add ${widget.noun}',
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: LmsColors.textDark),
                 ),
                 const SizedBox(height: 20),
 
-                const _FieldLabel('Lesson Title'),
+                const _FieldLabel('Title'),
                 const SizedBox(height: 6),
                 TextFormField(
                   controller: _titleController,
@@ -1001,14 +1007,14 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
                 const SizedBox(height: 18),
 
                 // ── Status (NEW) ──
-                const _FieldLabel('Publish Status'),
+                const _FieldLabel('Status'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   children: LessonStatus.values.map((s) {
                     final isSelected = s == _status;
                     return ChoiceChip(
-                      label: Text(s.apiValue.toUpperCase()),
+                      label: Text(capitalizeFirst(s.apiValue)),
                       selected: isSelected,
                       onSelected: (_) => setState(() => _status = s),
                       labelStyle: TextStyle(
@@ -1025,9 +1031,12 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
                     );
                   }).toList(),
                 ),
+                // Hidden when the screen that opened this already decided
+                // the type (QBank = quiz, Videos = video).
+                if (!widget.lockType) ...[
                 const SizedBox(height: 18),
 
-                const _FieldLabel('Primary Type'),
+                const _FieldLabel('Lesson type'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -1041,7 +1050,7 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
                       .map((t) {
                     final isSelected = t == _type;
                     return ChoiceChip(
-                      label: Text(t.apiValue),
+                      label: Text(LessonTypeUI.of(t).label),
                       selected: isSelected,
                       onSelected: (_) => _onTypeChanged(t),
                       labelStyle: TextStyle(
@@ -1058,52 +1067,11 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
                     );
                   }).toList(),
                 ),
-                const SizedBox(height: 18),
+                ],
 
-                const _FieldLabel('Subject (optional)'),
-                const SizedBox(height: 2),
-                Text(
-                  _isQuiz && _subjectId == null
-                      // The filter falls back to the quiz's subject anyway, so
-                      // tagging a quiz lesson by hand is rarely worth it.
-                      ? 'Leave blank and this quiz lesson uses its quiz\'s '
-                          'subject.'
-                      : 'Only used to filter this lesson in the Rapid Recall '
-                          'form. Students see no difference.',
-                  style: const TextStyle(
-                      fontSize: 11.5, color: LmsColors.textGrey),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<int?>(
-                  initialValue:
-                      _subjects.any((s) => s.id == _subjectId) ? _subjectId : null,
-                  isExpanded: true,
-                  decoration: _inputDecoration(
-                    widget.courseId == null
-                        ? 'Open this lesson from its course to set a subject'
-                        : _loadingSubjects
-                            ? 'Loading subjects…'
-                            : _subjects.isEmpty
-                                ? 'No subjects on this course'
-                                : 'None',
-                    icon: Icons.category_outlined,
-                  ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('None',
-                          style: TextStyle(color: LmsColors.textGrey)),
-                    ),
-                    for (final subject in _subjects)
-                      DropdownMenuItem<int?>(
-                        value: subject.id,
-                        child: Text(subject.name),
-                      ),
-                  ],
-                  onChanged: _subjects.isEmpty
-                      ? null
-                      : (value) => setState(() => _subjectId = value),
-                ),
+                // No "Subject" question: the form is always opened from inside
+                // a chapter, and the server ignores a lesson subject anyway.
+                // _subjectId is resent unchanged.
 
                 if (_isQuiz) ...[
                   const SizedBox(height: 18),
@@ -1154,10 +1122,10 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
                   if (_isEditMode && _linkedQuizId != null) ...[
                     const SizedBox(height: 8),
                     const Text(
-                      'Leave this alone to keep the current quiz. Picking new '
-                      'questions here builds a new quiz for this subject. To '
-                      'add questions to the current quiz instead, use "Upload '
-                      'CSV" on the subject row.',
+                      'To keep the current questions, change nothing here. '
+                      'Picking questions below replaces them with a new set. '
+                      'To add more questions instead, use "Upload CSV" on the '
+                      'subject row.',
                       style:
                           TextStyle(fontSize: 11.5, color: LmsColors.textGrey),
                     ),
@@ -1169,6 +1137,10 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
                     offstage: _quizFromCsv,
                     child: SheetQuizPicker(
                       onChanged: _onQuizDraftChanged,
+                      // The chapter picks the sheet subject, so it is not
+                      // asked again.
+                      contextSubject: widget.chapterTitle,
+                      autoPickOnlyTopic: widget.initialQuizId == null,
                       validationError:
                           _quizFromCsv ? null : _quizValidationError,
                     ),
@@ -1236,7 +1208,7 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
                   fileLabel: _pickedThumbnailName ??
                       (_thumbnailUrl != null ? 'Current cover image' : null),
                   title: 'Add a cover image',
-                  subtitle: 'JPG, PNG or WebP',
+                  subtitle: 'JPG, PNG or WebP, up to 10 MB',
                   errorMessage: _thumbnailUploadError,
                   onPick: _pickThumbnail,
                   onRetry: _pickThumbnail,
@@ -1319,7 +1291,7 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
                       child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
                     )
                         : Text(
-                      _isEditMode ? 'Save Changes' : 'Add Lesson',
+                      _isEditMode ? 'Save changes' : 'Add ${widget.noun}',
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                     ),
                   ),

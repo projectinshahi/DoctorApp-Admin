@@ -141,7 +141,7 @@ class _CourseVideosTabState extends State<CourseVideosTab>
               'their Videos tab, one subject at a time.',
           action: ContentAddButton(
             label: 'Add subject',
-            onPressed: () => openAddChapterSheet(
+            onPressed: () => openAddChapterSheet(noun: 'subject',
               courseTypeId: widget.courseTypeId,
               displayOrder: chapters.length,
             ),
@@ -151,10 +151,10 @@ class _CourseVideosTabState extends State<CourseVideosTab>
         if (chapter == null)
           ContentNotice(
             icon: Icons.video_library_outlined,
-            text: 'No subjects published yet. Add a subject, then add video '
+            text: 'No subjects yet. Add a subject, then add video '
                 'lessons to it.',
             action: TextButton(
-              onPressed: () => openAddChapterSheet(
+              onPressed: () => openAddChapterSheet(noun: 'subject',
                   courseTypeId: widget.courseTypeId, displayOrder: 0),
               child: const Text('Add subject'),
             ),
@@ -211,10 +211,11 @@ class _CourseVideosTabState extends State<CourseVideosTab>
                     child: CircularProgressIndicator(strokeWidth: 2)),
               ),
             OutlinedButton.icon(
-              onPressed: () => openAddLessonSheet(
+              onPressed: () => openAddLessonSheet(noun: 'video',
                 chapterId: chapter.id,
                 displayOrder: chapter.lessons.length,
                 initialType: LessonType.video,
+                chapterTitle: chapter.title,
               ),
               style: OutlinedButton.styleFrom(
                 foregroundColor: LmsColors.primary,
@@ -232,13 +233,13 @@ class _CourseVideosTabState extends State<CourseVideosTab>
                   size: 20, color: LmsColors.textGrey),
               onSelected: (value) {
                 if (value == 'edit') {
-                  openEditChapterSheet(
+                  openEditChapterSheet(noun: 'subject',
                     courseTypeId: widget.courseTypeId,
                     chapterId: chapter.id,
                     title: chapter.title,
                   );
                 } else if (value == 'delete') {
-                  confirmDeleteChapter(
+                  confirmDeleteChapter(noun: 'subject',
                     courseTypeId: widget.courseTypeId,
                     chapterId: chapter.id,
                     title: chapter.title,
@@ -260,7 +261,7 @@ class _CourseVideosTabState extends State<CourseVideosTab>
         if (lessons.isEmpty)
           const ContentNotice(
             icon: Icons.videocam_off_outlined,
-            text: 'No videos in this subject yet.',
+            text: 'No videos in this subject yet. Use "Add video" to add one.',
           )
         else
           for (var i = 0; i < lessons.length; i++)
@@ -298,7 +299,11 @@ class _CourseVideosTabState extends State<CourseVideosTab>
             case 'open':
               _openLesson(lesson);
             case 'edit':
-              openEditLessonSheet(chapterId: chapter.id, lessonId: lesson.id);
+              openEditLessonSheet(
+                chapterId: chapter.id,
+                lessonId: lesson.id,
+                chapterTitle: chapter.title,
+              );
             case 'access':
               openLessonSubscriptionSheet(chapterId: chapter.id, lesson: lesson);
             case 'up':

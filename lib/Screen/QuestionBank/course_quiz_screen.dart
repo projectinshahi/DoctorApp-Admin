@@ -12,6 +12,7 @@ import '../../services/course_details_service.dart';
 import '../../models/lesson_model.dart';
 import '../../services/lesson_services.dart' show LessonType;
 import '../../services/quiz_service.dart';
+import '../../widget/csv_format_help.dart';
 import '../../widget/csv_question_upload.dart';
 import '../../widget/shimmer_loading.dart';
 import '../Content/content_widgets.dart';
@@ -282,14 +283,14 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
           action: chapter == null
               ? ContentAddButton(
                   label: 'Add topic',
-                  onPressed: () => openAddChapterSheet(
+                  onPressed: () => openAddChapterSheet(noun: 'topic',
                     courseTypeId: typeId,
                     displayOrder: _chapters.length,
                   ),
                 )
               : ContentAddButton(
                   label: 'Add MCQ subject',
-                  onPressed: () => openAddLessonSheet(
+                  onPressed: () => openAddLessonSheet(noun: 'MCQ subject',
                     chapterId: chapter.id,
                     displayOrder: chapter.lessons.length,
                     initialType: LessonType.quiz,
@@ -312,7 +313,7 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
             'subjects to it.',
         action: TextButton(
           onPressed: () =>
-              openAddChapterSheet(courseTypeId: typeId, displayOrder: 0),
+              openAddChapterSheet(noun: 'topic', courseTypeId: typeId, displayOrder: 0),
           child: const Text('Add topic'),
         ),
       );
@@ -341,13 +342,13 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
                     size: 20, color: LmsColors.textGrey),
                 onSelected: (value) {
                   if (value == 'edit') {
-                    openEditChapterSheet(
+                    openEditChapterSheet(noun: 'topic',
                       courseTypeId: typeId,
                       chapterId: chapter.id,
                       title: chapter.title,
                     );
                   } else if (value == 'delete') {
-                    confirmDeleteChapter(
+                    confirmDeleteChapter(noun: 'topic',
                       courseTypeId: typeId,
                       chapterId: chapter.id,
                       title: chapter.title,
@@ -376,7 +377,7 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
         icon: Icons.quiz_outlined,
         text: 'No MCQ subjects in this topic yet, so students do not see it.',
         action: TextButton(
-          onPressed: () => openAddLessonSheet(
+          onPressed: () => openAddLessonSheet(noun: 'MCQ subject',
             chapterId: chapter.id,
             displayOrder: chapter.lessons.length,
             initialType: LessonType.quiz,
@@ -404,12 +405,13 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
                   case 'csv':
                     if (quiz != null) _uploadCsv(quiz);
                   case 'edit':
-                    openEditLessonSheet(
+                    openEditLessonSheet(noun: 'MCQ subject',
                       chapterId: chapter.id,
                       lessonId: lesson.id,
-                      chapterTitle: chapter.title);
+                      chapterTitle: chapter.title,
+                      lockType: true);
                   case 'delete':
-                    confirmDeleteLesson(
+                    confirmDeleteLesson(noun: 'MCQ subject',
                       chapterId: chapter.id,
                       lessonId: lesson.id,
                       title: lesson.title,
@@ -423,7 +425,7 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
                       value: 'csv', child: Text('Upload CSV (add questions)')),
                 ],
                 const PopupMenuItem(
-                    value: 'edit', child: Text('Edit subject (lesson)')),
+                    value: 'edit', child: Text('Edit subject')),
                 const PopupMenuItem(
                   value: 'delete',
                   child: Text('Delete subject',
@@ -441,10 +443,11 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
                 muted: true,
                 tags: [?statusTag],
                 trailing: menu,
-                onTap: () => openEditLessonSheet(
+                onTap: () => openEditLessonSheet(noun: 'MCQ subject',
                     chapterId: chapter.id,
                     lessonId: lesson.id,
-                    chapterTitle: chapter.title),
+                    chapterTitle: chapter.title,
+                    lockType: true),
               );
             }
             return _QuizRow(
@@ -469,6 +472,10 @@ class _CourseQuizScreenState extends State<CourseQuizScreen>
                         style: TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w700)),
                   ),
+                  // What the file must look like, beside the button that
+                  // asks for it.
+                  const CsvFormatHelpButton(
+                      kind: CsvFormatKind.qbank, compact: true),
                   menu,
                 ],
               ),
@@ -713,10 +720,11 @@ class _QuizRow extends StatelessWidget {
                         fontSize: 13.5, fontWeight: FontWeight.w700),
                     overflow: TextOverflow.ellipsis),
               ),
-              if (inactive) const _Tag('INACTIVE', LmsColors.textGrey),
+              if (inactive) const ContentTag('INACTIVE'),
               if (quiz.isUnderfilled) ...[
                 const SizedBox(width: 6),
-                const _Tag('UNDERFILLED', Color(0xFFB8860B)),
+                const ContentTag('FEWER QUESTIONS THAN SET',
+                    color: Color(0xFFB8860B)),
               ],
               if (statusTag != null) ...[
                 const SizedBox(width: 6),
@@ -740,7 +748,7 @@ class _QuizRow extends StatelessWidget {
               // what the bank could offer. The gap is the whole point of the
               // underfilled flag.
               _Meta(Icons.help_outline_rounded,
-                  '${quiz.servedQuestions} served of ${quiz.availableQuestions}'),
+                  '${quiz.servedQuestions} of ${quiz.availableQuestions} questions used'),
             ],
           ),
         ],
@@ -781,25 +789,6 @@ class _Chip extends StatelessWidget {
                 color: selected ? Colors.white : LmsColors.textDark,
               )),
         ),
-      );
-}
-
-class _Tag extends StatelessWidget {
-  final String label;
-  final Color color;
-
-  const _Tag(this.label, this.color);
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.13),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(label,
-            style: TextStyle(
-                fontSize: 9, fontWeight: FontWeight.w800, color: color)),
       );
 }
 

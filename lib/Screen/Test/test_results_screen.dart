@@ -125,9 +125,9 @@ class _TestResultsScreenState extends State<TestResultsScreen>
           labelStyle:
               const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
           tabs: const [
-            Tab(text: 'QUESTIONS'),
-            Tab(text: 'ATTEMPTS'),
-            Tab(text: 'LEADERBOARD'),
+            Tab(text: 'Questions'),
+            Tab(text: 'Attempts'),
+            Tab(text: 'Leaderboard'),
           ],
         ),
       ),
@@ -250,8 +250,8 @@ class _TestResultsScreenState extends State<TestResultsScreen>
                 : Icons.error_outline_rounded,
             color: notDeployed ? const Color(0xFFB8860B) : LmsColors.error,
             text: notDeployed
-                ? 'This server does not have the $what endpoint yet — it is '
-                    'part of a build that has not been deployed. Nothing is '
+                ? 'The server cannot show the $what yet - it needs an update. '
+                    'Nothing is '
                     'wrong with this test.'
                 : message ?? 'Could not load $what.',
             action: TextButton(onPressed: _load, child: const Text('Retry')),

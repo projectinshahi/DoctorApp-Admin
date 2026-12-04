@@ -42,7 +42,7 @@ class AdminStudentProvider extends ChangeNotifier {
       _students = response.data;
       _pagination = response.pagination;
     } catch (e) {
-      _errorMessage = e.toString();
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
       _students = [];
     } finally {
       _isLoading = false;

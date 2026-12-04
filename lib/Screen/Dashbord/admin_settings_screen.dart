@@ -230,11 +230,11 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
             ? Icons.cloud_off_rounded
             : Icons.error_outline_rounded,
         title: notDeployed
-            ? 'Account settings are not deployed yet'
+            ? 'Account settings are not available yet'
             : 'Could not load your account',
         body: notDeployed
-            ? 'This server does not have /admin/me yet. Your sign-in is '
-                'unaffected — only this screen needs the newer build.'
+            ? 'The server has not been updated with this screen yet. Your sign-in is '
+                'unaffected — only this screen is unavailable for now.'
             : _loadError,
         action: TextButton(onPressed: _load, child: const Text('Retry')),
       );
@@ -437,10 +437,10 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
         color: LmsColors.textGrey,
         icon: Icons.info_outline_rounded,
         title: 'Other sessions stay signed in',
-        body: 'Admin sign-in is stateless, so a token issued before a password '
-            'change keeps working until it expires — up to 8 hours. Changing '
-            'your password is enough for "I want a better one", but not for '
-            '"my password leaked".',
+        body: 'Changing your password does not sign out other browsers or devices '
+            'already signed in: they stay signed in for up to 8 hours. Changing '
+            'it is fine for a routine update, but if your password leaked, a '
+            'session opened with it keeps working until it expires.',
       );
 
   // ── Small pieces ─────────────────────────────────────────────────

@@ -110,4 +110,18 @@ void _sources() {
     expect(SheetSources.tabFor('OBGYN', 'Cardiology'), isNull);
     expect(SheetSources.tabFor('OBGYN', 'Obstetrics'), 'OBGYN - Obstetrics');
   });
+
+  test('subjectMatching ignores case and spacing, and only matches whole names',
+      () {
+    expect(SheetSources.subjectMatching('  internal   MED '), 'Internal Med');
+    expect(SheetSources.subjectMatching('obgyn'), 'OBGYN');
+    expect(SheetSources.subjectMatching('Internal Medicine'), isNull);
+    expect(SheetSources.subjectMatching(''), isNull);
+    expect(SheetSources.subjectMatching(null), isNull);
+  });
+
+  test('partsOf splits a tab into subject and topic', () {
+    expect(SheetSources.partsOf('Gen Surg - GI & Colorectal'),
+        ('Gen Surg', 'GI & Colorectal'));
+  });
 }

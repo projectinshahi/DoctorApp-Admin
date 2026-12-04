@@ -6,16 +6,22 @@ import '../../models/course_get_model.dart';
 import '../../provider/admin_student_provider.dart';
 import '../../provider/course_get_provider.dart';
 import '../../widget/shimmer_loading.dart';
-import 'course_details_screen.dart';
+import '../Content/content_widgets.dart';
 
 /// The dashboard landing view: real counts, then every course as a card.
 ///
 /// Both numbers and cards come from GET /api/courses, which already carries
-/// the course types per course. The student total comes from the students
-/// endpoint's pagination block - the list itself isn't needed, only its
-/// `total`, so it is asked for one row at a time.
+/// the course types per course. The [CourseListGetProvider] above this widget
+/// is the sidebar's own list, so the cards always match the sidebar. The
+/// student total comes from the students endpoint's pagination block - the
+/// list itself isn't needed, only its `total`, so it is asked for one row at
+/// a time.
 class DashboardOverview extends StatefulWidget {
-  const DashboardOverview({super.key});
+  /// Opens the course's page (Course › exam types | Settings), the same one
+  /// its sidebar entry opens.
+  final ValueChanged<CourseListGetModel> onOpenCourse;
+
+  const DashboardOverview({super.key, required this.onOpenCourse});
 
   @override
   State<DashboardOverview> createState() => _DashboardOverviewState();
@@ -44,7 +50,8 @@ class _DashboardOverviewState extends State<DashboardOverview> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _Hero(
-            courseCount: courses.length,
+            // The line says "published", so drafts must not be counted.
+            courseCount: courses.where((c) => c.status == 'published').length,
             studentCount: studentProvider.pagination?.total,
           ),
           const SizedBox(height: 22),
@@ -72,48 +79,21 @@ class _DashboardOverviewState extends State<DashboardOverview> {
             ),
           const SizedBox(height: 26),
 
-          Row(
-            children: [
-              const Text(
-                'Courses',
-                style: TextStyle(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.2,
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (!courseProvider.isLoadingCourses)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: LmsColors.primarySoft,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    '${courses.length}',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: LmsColors.primary,
-                    ),
-                  ),
-                ),
-              const Spacer(),
-              IconButton(
-                tooltip: 'Reload',
-                onPressed: courseProvider.isLoadingCourses
-                    ? null
-                    : () => courseProvider.fetchCourses(limit: 100),
-                icon: const Icon(Icons.refresh_rounded, size: 19),
-                color: LmsColors.textGrey,
-              ),
-            ],
+          // Same heading as every level of the course pages.
+          ContentLevelHeader(
+            title: courses.isEmpty ? 'Courses' : 'Courses (${courses.length})',
+            subtitle: 'Open a course to manage its exam types, QBank, Tests, '
+                'Videos and Rapid Recall - the same page as its sidebar entry.',
+            action: IconButton(
+              tooltip: 'Reload',
+              onPressed: courseProvider.isLoadingCourses
+                  ? null
+                  : () => courseProvider.fetchCourses(limit: 100),
+              icon: const Icon(Icons.refresh_rounded, size: 19),
+              color: LmsColors.textGrey,
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
           if (courseProvider.isLoadingCourses && courses.isEmpty)
             const ShimmerCardGrid(count: 4)
@@ -125,7 +105,7 @@ class _DashboardOverviewState extends State<DashboardOverview> {
           else if (courses.isEmpty)
             const _EmptyCard(text: 'No courses yet.')
           else
-            _CourseGrid(courses: courses),
+            _CourseGrid(courses: courses, onOpen: widget.onOpenCourse),
 
           const SizedBox(height: 24),
         ],
@@ -186,13 +166,15 @@ class _StatGrid extends StatelessWidget {
         color: const Color(0xFFFF9F43),
         label: 'Exam types',
         value: isLoading ? '...' : '$examTypes',
+        // Lessons across every course - it used to sit under "Premium
+        // courses", where it read as the premium courses' lessons.
+        note: lessons > 0 ? '$lessons lessons in total' : null,
       ),
       _StatTile(
         icon: Icons.workspace_premium_rounded,
         color: const Color(0xFF19B37A),
         label: 'Premium courses',
         value: isLoading ? '...' : '$premium',
-        note: lessons > 0 ? '$lessons lessons' : null,
       ),
     ];
 
@@ -381,7 +363,7 @@ class _Hero extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           const Text(
-            "dr.skm's academy",
+            "Dr. SKM's Academy",
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w800,
@@ -393,7 +375,7 @@ class _Hero extends StatelessWidget {
           Text(
             studentCount == null
                 ? '$courseCount course${courseCount == 1 ? '' : 's'} published to your catalogue.'
-                : '$courseCount course${courseCount == 1 ? '' : 's'} · '
+                : '$courseCount published course${courseCount == 1 ? '' : 's'} · '
                       '$studentCount registered student${studentCount == 1 ? '' : 's'}.',
             style: TextStyle(
               fontSize: 13,
@@ -409,14 +391,15 @@ class _Hero extends StatelessWidget {
 
 class _CourseGrid extends StatelessWidget {
   final List<CourseListGetModel> courses;
+  final ValueChanged<CourseListGetModel> onOpen;
 
-  const _CourseGrid({required this.courses});
+  const _CourseGrid({required this.courses, required this.onOpen});
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        const gap = 16.0;
+        const gap = 14.0;
         const minCardWidth = 280.0;
         final columns = (constraints.maxWidth / (minCardWidth + gap))
             .floor()
@@ -430,7 +413,11 @@ class _CourseGrid extends StatelessWidget {
             for (final course in courses)
               SizedBox(
                 width: width,
-                child: _CourseCard(course: course),
+                child: _CourseCard(
+                  key: Key('dashboard-course-${course.id}'),
+                  course: course,
+                  onTap: () => onOpen(course),
+                ),
               ),
           ],
         );
@@ -439,59 +426,55 @@ class _CourseGrid extends StatelessWidget {
   }
 }
 
+/// One course, styled like the course page's own exam-type cards: white
+/// card, hairline border, [ContentTag] chips, chevron. Tapping it opens the
+/// course's page in the shell, exactly as its sidebar entry does.
 class _CourseCard extends StatelessWidget {
   final CourseListGetModel course;
+  final VoidCallback onTap;
 
-  const _CourseCard({required this.course});
+  const _CourseCard({super.key, required this.course, required this.onTap});
+
+  /// Same colours as the course's Settings tab uses for its status tag.
+  static Color _statusColor(String status) {
+    switch (status) {
+      case 'published':
+        return LmsColors.success;
+      case 'archived':
+        return LmsColors.textGrey;
+      default:
+        return const Color(0xFFB8860B);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final isPremium = course.accessType == 'premium';
-    final isPublished = course.status == 'published';
+    final typeCount = course.courseTypes.length;
+    final hasThumb = (course.thumbnail ?? '').trim().isNotEmpty;
+    final radius = BorderRadius.circular(18);
 
-    return Material(
-      color: LmsColors.surface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) =>
-                CourseDetailsScreen(courseId: course.id, readOnly: true),
-          ),
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Thumbnail, or a tinted band with the course's initial when
+        // there isn't one - a grey box would read as a broken image.
+        AspectRatio(
+          aspectRatio: 16 / 7,
+          child: hasThumb
+              ? Image.network(
+                  course.thumbnail!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => _Placeholder(title: course.title),
+                )
+              : _Placeholder(title: course.title),
         ),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: LmsColors.border),
-            boxShadow: [
-              BoxShadow(
-                color: LmsColors.textDark.withValues(alpha: 0.045),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 8, 16),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Thumbnail, or a tinted band with the course's initial when
-              // there isn't one - a grey box would read as a broken image.
-              AspectRatio(
-                aspectRatio: 16 / 7,
-                child: course.thumbnail != null && course.thumbnail!.isNotEmpty
-                    ? Image.network(
-                        course.thumbnail!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) =>
-                            _Placeholder(title: course.title),
-                      )
-                    : _Placeholder(title: course.title),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -500,45 +483,38 @@ class _CourseCard extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: 15.5,
                         fontWeight: FontWeight.w800,
-                        height: 1.25,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
                       children: [
-                        _Pill(
-                          text: isPublished
-                              ? 'PUBLISHED'
-                              : course.status.toUpperCase(),
-                          color: isPublished
-                              ? LmsColors.success
+                        ContentTag(
+                          course.status.toUpperCase(),
+                          color: _statusColor(course.status),
+                        ),
+                        ContentTag(
+                          isPremium ? 'PREMIUM' : 'FREE',
+                          color: isPremium
+                              ? LmsColors.primary
                               : LmsColors.textGrey,
                         ),
-                        if (isPremium)
-                          const _Pill(
-                            text: 'PREMIUM',
-                            color: Color(0xFFB8860B),
-                          ),
-                        _Pill(
-                          text:
-                              '${course.courseTypes.length} exam type'
-                              '${course.courseTypes.length == 1 ? '' : 's'}',
-                          color: LmsColors.primary,
+                        ContentTag(
+                          '$typeCount ${typeCount == 1 ? 'EXAM TYPE' : 'EXAM TYPES'}',
                         ),
                       ],
                     ),
-                    if (course.courseTypes.isNotEmpty) ...[
-                      const SizedBox(height: 10),
+                    if (typeCount > 0) ...[
+                      const SizedBox(height: 8),
                       Text(
                         course.courseTypes.map((t) => t.title).join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12.5,
                           color: LmsColors.textGrey,
                         ),
                       ),
@@ -546,66 +522,58 @@ class _CourseCard extends StatelessWidget {
                   ],
                 ),
               ),
+              const Icon(Icons.chevron_right_rounded,
+                  color: LmsColors.textGrey),
             ],
           ),
         ),
+      ],
+    );
+
+    // The ink sits on top of the content, so hover and splash also show over
+    // a thumbnail (an image would otherwise paint over them).
+    return Container(
+      decoration: BoxDecoration(
+        color: LmsColors.surface,
+        borderRadius: radius,
+        border: Border.all(color: LmsColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          content,
+          Positioned.fill(
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: onTap,
+                mouseCursor: SystemMouseCursors.click,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
+/// The letter band for a course without a thumbnail, in the theme's primary
+/// tint - the same soft-primary the course pages use for their icons.
 class _Placeholder extends StatelessWidget {
   final String title;
   const _Placeholder({required this.title});
 
   @override
   Widget build(BuildContext context) {
-    // Same title always gets the same colour, so cards stay recognisable
-    // across reloads instead of reshuffling.
-    const palette = [
-      Color(0xFF4C6FFF),
-      Color(0xFF9C5FFF),
-      Color(0xFFFF9F43),
-      Color(0xFF19B37A),
-      Color(0xFFE0576B),
-    ];
-    final color = palette[title.hashCode.abs() % palette.length];
-
     return Container(
-      color: color.withValues(alpha: 0.13),
+      color: LmsColors.primarySoft,
       alignment: Alignment.center,
       child: Text(
         title.trim().isEmpty ? '?' : title.trim()[0].toUpperCase(),
-        style: TextStyle(
+        style: const TextStyle(
           fontSize: 30,
           fontWeight: FontWeight.w800,
-          color: color,
-        ),
-      ),
-    );
-  }
-}
-
-class _Pill extends StatelessWidget {
-  final String text;
-  final Color color;
-
-  const _Pill({required this.text, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.11),
-        borderRadius: BorderRadius.circular(7),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w800,
-          color: color,
+          color: LmsColors.primary,
         ),
       ),
     );

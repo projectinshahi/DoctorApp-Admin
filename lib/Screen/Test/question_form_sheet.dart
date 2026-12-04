@@ -13,6 +13,12 @@ import '../../services/admin_test_service.dart';
 ///
 /// The real rule is "text or image, never neither", checked per field before
 /// the request; the server's 400 is the backstop, not the first line.
+///
+/// Options A–D are required. E and F are optional, as in the CSV: hidden until
+/// the uploader adds them (or the question being edited already has them), F
+/// only after E, and the correct answer can only be a filled option. All six
+/// are always sent, a hidden one as "" — that is how a removed E/F is cleared
+/// on the server.
 class QuestionFormSheet extends StatefulWidget {
   final int testId;
   final TestPreviewQuestion? existing;
@@ -25,12 +31,16 @@ class QuestionFormSheet extends StatefulWidget {
   /// lastOrder + 1.
   final int nextOrder;
 
+  /// Replaces the network call (tests). Receives the exact request body.
+  final Future<TestResult> Function(Map<String, dynamic> payload)? submit;
+
   const QuestionFormSheet({
     super.key,
     required this.testId,
     this.existing,
     this.knownSections = const [],
     required this.nextOrder,
+    this.submit,
   });
 
   @override
@@ -38,7 +48,7 @@ class QuestionFormSheet extends StatefulWidget {
 }
 
 class _QuestionFormSheetState extends State<QuestionFormSheet> {
-  final _service = AdminTestService();
+  late final _service = AdminTestService();
   final _formKey = GlobalKey<FormState>();
 
   late final _questionText = TextEditingController();
@@ -49,9 +59,15 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
   late final _topic = TextEditingController();
   late final _order = TextEditingController();
 
-  final _optionText = List.generate(4, (_) => TextEditingController());
-  final _optionImage = List.generate(4, (_) => TextEditingController());
+  final _optionText =
+      List.generate(_letters.length, (_) => TextEditingController());
+  final _optionImage =
+      List.generate(_letters.length, (_) => TextEditingController());
 
+  /// How many option blocks are on screen: 4 (A–D), 5 (+E) or 6 (+F).
+  int _shown = _requiredCount;
+
+  /// '' when no letter is chosen — e.g. the chosen option was just removed.
   String _correct = 'A';
   bool _isBusy = false;
   String? _error;
@@ -59,7 +75,10 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
   /// Field-level problems from the server's 400, shown under the field named.
   Map<String, String> _problems = const {};
 
-  static const _letters = ['A', 'B', 'C', 'D'];
+  /// Same letters and rules as the backend's REQUIRED_OPTIONS (A–D) and
+  /// OPTIONAL_OPTIONS (E, F).
+  static const _letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+  static const _requiredCount = 4;
 
   bool get _isEdit => widget.existing != null;
 
@@ -78,13 +97,73 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
       _correct = q.correctOption.trim().toUpperCase().isEmpty
           ? 'A'
           : q.correctOption.trim().toUpperCase();
-      for (var i = 0; i < 4 && i < q.options.length; i++) {
+      for (var i = 0; i < _letters.length && i < q.options.length; i++) {
         _optionText[i].text = q.options[i].text;
         _optionImage[i].text = q.options[i].imageUrl ?? '';
       }
+      // A question that already has E/F opens with them showing and filled.
+      _shown = q.options.length.clamp(_requiredCount, _letters.length);
     } else {
       _order.text = '${widget.nextOrder}';
     }
+    // The correct-answer chips for E/F appear only once those are filled.
+    for (final c in [..._optionText, ..._optionImage]) {
+      c.addListener(_onOptionEdited);
+    }
+  }
+
+  void _onOptionEdited() {
+    if (mounted) setState(() {});
+  }
+
+  bool _filled(int i) =>
+      _optionText[i].text.trim().isNotEmpty ||
+      _optionImage[i].text.trim().isNotEmpty;
+
+  /// Letters the correct answer may be: A–D always, E/F only when filled.
+  List<String> get _answerLetters => [
+        for (var i = 0; i < _shown; i++)
+          if (i < _requiredCount || _filled(i)) _letters[i],
+      ];
+
+  void _addOption() {
+    if (_shown >= _letters.length) return;
+    setState(() => _shown++);
+  }
+
+  /// Only the last optional block can be removed, so E goes only once F is
+  /// gone — removing E under a filled F would be the F-without-E the server
+  /// refuses.
+  Future<void> _removeLastOption() async {
+    final i = _shown - 1;
+    if (i < _requiredCount) return;
+    final letter = _letters[i];
+
+    if (_filled(i)) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Remove option $letter?'),
+          content: const Text('Its text and image will be cleared when you save.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Keep it')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Remove')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+
+    setState(() {
+      _optionText[i].clear();
+      _optionImage[i].clear();
+      if (_correct == letter) _correct = '';
+      _shown--;
+    });
   }
 
   @override
@@ -110,11 +189,20 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
     if (_questionText.text.trim().isEmpty && _questionImage.text.trim().isEmpty) {
       return 'The question needs text or an image';
     }
-    for (var i = 0; i < 4; i++) {
-      if (_optionText[i].text.trim().isEmpty &&
-          _optionImage[i].text.trim().isEmpty) {
-        return 'Option ${_letters[i]} needs text or an image';
+    for (var i = 0; i < _requiredCount; i++) {
+      if (!_filled(i)) return 'Option ${_letters[i]} needs text or an image';
+    }
+    // Backend rule "F needs E".
+    if (_shown > 5 && _filled(5) && !_filled(4)) {
+      return 'Fill option E before option F';
+    }
+    for (var i = _requiredCount; i < _shown; i++) {
+      if (!_filled(i)) {
+        return 'Option ${_letters[i]} is empty — fill it or remove it';
       }
+    }
+    if (!_answerLetters.contains(_correct)) {
+      return 'The correct answer must be a filled option';
     }
     return null;
   }
@@ -127,9 +215,12 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
     return {
       'questionText': _questionText.text.trim(),
       'questionImageUrl': _questionImage.text.trim(),
-      for (var i = 0; i < 4; i++) ...{
-        'option${_letters[i]}': _optionText[i].text.trim(),
-        'option${_letters[i]}ImageUrl': _optionImage[i].text.trim(),
+      // All six, always: a hidden E/F goes as "" so removing it really
+      // clears it on the server instead of leaving the old value behind.
+      for (var i = 0; i < _letters.length; i++) ...{
+        'option${_letters[i]}': i < _shown ? _optionText[i].text.trim() : '',
+        'option${_letters[i]}ImageUrl':
+            i < _shown ? _optionImage[i].text.trim() : '',
       },
       'correctOption': _correct,
       'explanation': _explanation.text.trim(),
@@ -155,7 +246,10 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
       _problems = const {};
     });
 
-    final result = _isEdit
+    final submit = widget.submit;
+    final result = submit != null
+        ? await submit(_payload())
+        : _isEdit
         ? await _service.updateQuestion(
             widget.testId, widget.existing!.id, _payload())
         : await _service.createQuestion(widget.testId, _payload());
@@ -233,8 +327,22 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
                           errorText: _problemFor('question_image_url')),
                       const SizedBox(height: 20),
 
-                      for (var i = 0; i < 4; i++) ...[
+                      for (var i = 0; i < _shown; i++) ...[
                         _optionBlock(i),
+                        const SizedBox(height: 14),
+                      ],
+                      if (_shown < _letters.length) ...[
+                        OutlinedButton.icon(
+                          onPressed: _addOption,
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: Text('Add option ${_letters[_shown]}'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: LmsColors.primary,
+                            side: const BorderSide(color: LmsColors.border),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
                         const SizedBox(height: 14),
                       ],
 
@@ -246,7 +354,7 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
                       Wrap(
                         spacing: 8,
                         children: [
-                          for (final letter in _letters)
+                          for (final letter in _answerLetters)
                             ChoiceChip(
                               label: Text(letter),
                               selected: _correct == letter,
@@ -378,10 +486,30 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
               Text('Option $letter',
                   style: const TextStyle(
                       fontSize: 12.5, fontWeight: FontWeight.w800)),
+              if (i >= _requiredCount) ...[
+                const SizedBox(width: 6),
+                const Text('(optional)',
+                    style: TextStyle(
+                        fontSize: 11.5, color: LmsColors.textGrey)),
+              ],
               if (_correct == letter) ...[
                 const SizedBox(width: 8),
                 const Icon(Icons.check_circle_rounded,
                     size: 14, color: LmsColors.primary),
+              ],
+              if (i >= _requiredCount && i == _shown - 1) ...[
+                const Spacer(),
+                TextButton.icon(
+                  key: ValueKey('remove-option-$letter'),
+                  onPressed: _removeLastOption,
+                  icon: const Icon(Icons.close_rounded, size: 16),
+                  label: Text('Remove option $letter'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: LmsColors.textGrey,
+                    visualDensity: VisualDensity.compact,
+                    textStyle: const TextStyle(fontSize: 12),
+                  ),
+                ),
               ],
             ],
           ),

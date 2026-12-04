@@ -153,12 +153,12 @@ class _AddEditPlanSheetState extends State<_AddEditPlanSheet> {
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  _isEditMode ? 'Edit Plan' : 'Add Plan',
+                  _isEditMode ? 'Edit plan' : 'Add plan',
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: LmsColors.textDark),
                 ),
                 const SizedBox(height: 20),
 
-                _label('Plan Title'),
+                _label('Plan title'),
                 const SizedBox(height: 6),
                 TextFormField(
                   controller: _titleController,
@@ -273,7 +273,7 @@ class _AddEditPlanSheetState extends State<_AddEditPlanSheet> {
                       child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
                     )
                         : Text(
-                      _isEditMode ? 'Save Changes' : 'Add Plan',
+                      _isEditMode ? 'Save changes' : 'Add plan',
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                     ),
                   ),

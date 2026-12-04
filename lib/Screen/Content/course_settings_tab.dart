@@ -7,7 +7,7 @@ import '../../models/course_get_model.dart' show CourseListGetModel;
 import '../../provider/course_provider.dart';
 import '../Dashbord/course_details/course_content_actions.dart';
 import '../Dashbord/course_details/full_course_view.dart';
-import '../Dashbord/course_list_screen.dart' show EditCourseDialog;
+import '../Dashbord/edit_course_dialog.dart';
 import '../Dashbord/plans_screen.dart';
 import 'content_widgets.dart';
 
@@ -211,10 +211,12 @@ class _CourseSettingsTabState extends State<CourseSettingsTab>
               onAddLesson: (chapter) => openAddLessonSheet(
                 chapterId: chapter.id,
                 displayOrder: chapter.lessons.length,
+                chapterTitle: chapter.title,
               ),
               onEditLesson: (chapter, lesson) => openEditLessonSheet(
                 chapterId: chapter.id,
                 lessonId: lesson.id,
+                chapterTitle: chapter.title,
               ),
               onDeleteLesson: (chapter, lesson) => confirmDeleteLesson(
                 chapterId: chapter.id,
@@ -277,8 +279,12 @@ class _CourseSettingsTabState extends State<CourseSettingsTab>
                   color: _statusColor(course.status)),
               ContentTag(isPremium ? 'PREMIUM' : 'FREE',
                   color: isPremium ? LmsColors.primary : LmsColors.textGrey),
-              ContentTag('${course.lessonCount} LESSONS'),
-              ContentTag('${course.enrolledCount} ENROLLED'),
+              // The course list (GET /api/courses) carries no lesson or
+              // enrolment counts, so these read 0 from it. The lesson count
+              // comes from the loaded course tree; there is no enrolment
+              // count anywhere, so none is shown.
+              if (widget.details != null)
+                ContentTag('${widget.details!.lessonCount} LESSONS'),
             ],
           ),
           const SizedBox(height: 14),

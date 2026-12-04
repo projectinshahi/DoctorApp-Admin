@@ -361,10 +361,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       default:
         return MultiProvider(
           providers: [
-            ChangeNotifierProvider(create: (_) => CourseListGetProvider()),
+            // The sidebar's own list, so the dashboard cards and the sidebar
+            // always show the same courses, and a reload here updates both.
+            ChangeNotifierProvider<CourseListGetProvider>.value(
+                value: _courses),
             ChangeNotifierProvider(create: (_) => AdminStudentProvider()),
           ],
-          child: const DashboardOverview(),
+          child: DashboardOverview(onOpenCourse: _openCourse),
         );
     }
   }
@@ -380,6 +383,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         onAdd: () => _selectNav(_addCourse),
         onRetry: _refreshCourses,
       );
+
+  /// Opens a course's page - the same one its sidebar entry opens. Unlike
+  /// [_selectNav] it never pops: it is called from the page, not the drawer.
+  void _openCourse(CourseListGetModel course) {
+    setState(() => _selected = '$_coursePrefix${course.id}');
+  }
 
   /// Reuses the old course list's create form; the new course opens straight
   /// away, as the next thing the admin does is give it exam types.
@@ -447,7 +456,7 @@ class _Sidebar extends StatelessWidget {
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
-                      "dr.skm's academy",
+                      "Dr. SKM's Academy",
                       style: TextStyle(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w800,

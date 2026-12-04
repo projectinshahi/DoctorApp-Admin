@@ -213,6 +213,9 @@ class _LessonDetailBodyState extends State<_LessonDetailBody> {
       initialPlans: lesson.plans, // NEW
       initialDisplayOrder: lesson.displayOrder,
       initialSubjectId: lesson.subjectId,
+      // From the includeChapter payload already loaded; null leaves the
+      // sheet on its no-chapter path (one "Sheet tab" dropdown).
+      chapterTitle: lesson.chapter?.title,
     );
 
     if (updated == true && context.mounted) {
@@ -708,7 +711,7 @@ class _LessonDetailBodyState extends State<_LessonDetailBody> {
             child: ElevatedButton.icon(
               onPressed: () => _openExternally(lesson.noteUrl!),
               icon: const Icon(Icons.open_in_new_rounded, size: 18),
-              label: const Text('Open Note'),
+              label: const Text('Open note'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: LmsColors.primary,
                 foregroundColor: Colors.white,
@@ -782,7 +785,7 @@ class _LessonDetailBodyState extends State<_LessonDetailBody> {
               ),
               const SizedBox(width: 9),
               const Text(
-                'Subscription & Access',
+                'Subscription & access',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: LmsColors.textDark),
               ),
               const Spacer(),
@@ -1475,7 +1478,7 @@ class _LessonDetailBodyState extends State<_LessonDetailBody> {
 
                 if (lesson.hasNote) ...[
                   _sectionHeader(
-                    'Lesson Notes',
+                    'Lesson notes',
                     onDelete: () => _confirmDeleteNote(context, lesson),
                     isDeleting: updateProvider.isDeleting,
                   ),
@@ -1527,7 +1530,7 @@ class _LessonDetailBodyState extends State<_LessonDetailBody> {
                   const SizedBox(height: 10),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text('Legacy reference: ${lesson.content}',
+                    child: Text('Old quiz reference (no longer used): ${lesson.content}',
                         style: const TextStyle(fontSize: 11.5, color: LmsColors.textGrey)),
                   ),
                 ],

@@ -504,7 +504,7 @@ class _ImageSlot extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                     color: LmsColors.primary)),
             SizedBox(height: 2),
-            Text('optional · JPG, PNG, WebP, SVG',
+            Text('optional · JPG, PNG, WebP or SVG, up to 2 MB',
                 style: TextStyle(fontSize: 10.5, color: LmsColors.textGrey)),
           ],
         ),

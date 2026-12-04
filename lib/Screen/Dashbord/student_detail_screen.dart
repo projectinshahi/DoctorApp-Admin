@@ -769,7 +769,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                     block: p.lessons,
                     chapters: detail.chapters,
                     noItemsNote:
-                        'The API did not return any chapters for this '
+                        'No chapters were found for this '
                         'student, so there is no per-lesson breakdown.',
                   ),
                 ),
@@ -782,7 +782,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                     title: 'Videos',
                     block: p.videos,
                     noItemsNote:
-                        'This endpoint reports video progress as '
+                        'Video progress is recorded as '
                         'totals only - there is no per-video list to show.',
                   ),
                 ),
@@ -795,7 +795,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                     title: 'Notes',
                     block: p.notes,
                     noItemsNote:
-                        'This endpoint reports note progress as '
+                        'Note progress is recorded as '
                         'totals only - there is no per-note list to show.',
                   ),
                 ),
@@ -831,9 +831,9 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
               title: 'Question bank',
               block: p.qbank,
               noItemsNote:
-                  'Question bank activity is reported as totals only '
+                  'Question bank activity is recorded as totals only '
                   '- the individual questions this student answered are not '
-                  'returned by this endpoint.',
+                  'listed here.',
             ),
             rows: [
               // Distinct questions, not answer rows: retakes are unlimited, so
@@ -977,7 +977,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
         const _NoticeCard(
           icon: Icons.info_outline_rounded,
           text:
-              'Payment state and expiry are not reported by the API yet. '
+              'This panel does not show payment state or expiry yet. '
               'The plans below are what this course offers, not what this '
               'student holds.',
         ),

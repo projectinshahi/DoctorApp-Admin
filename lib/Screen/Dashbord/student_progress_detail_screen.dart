@@ -170,7 +170,7 @@ class StudentProgressDetailScreen extends StatelessWidget {
                 icon: Icons.more_horiz_rounded,
                 color: LmsColors.textGrey,
                 text: 'History is capped at 20 attempts. There may be older '
-                    'attempts that this endpoint does not return.',
+                    'attempts that are not listed here.',
               ),
             ],
           ] else ...[

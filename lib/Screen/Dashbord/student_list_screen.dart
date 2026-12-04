@@ -563,7 +563,9 @@ class _EmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             const Text(
-              'No students found',
+              'No students have signed up yet. They appear here after '
+              'registering in the app.',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: LmsColors.textGrey,
                 fontSize: 14.5,

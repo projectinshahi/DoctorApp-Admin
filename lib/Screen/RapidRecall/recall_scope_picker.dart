@@ -78,6 +78,17 @@ class RecallScopePicker extends StatefulWidget {
 
   final bool enabled;
 
+  /// The opener already fixed the course (a course page), so the Course
+  /// dropdown is replaced by a read-only line naming it. Only takes effect
+  /// when [value] holds a course. Same idea as the test wizard's
+  /// `lockExamType`.
+  final bool lockCourse;
+
+  /// The opener already fixed the exam type too. Only takes effect when the
+  /// course is locked and [value] holds an exam type: changing the course
+  /// would clear it anyway.
+  final bool lockExamType;
+
   const RecallScopePicker({
     super.key,
     required this.value,
@@ -85,7 +96,16 @@ class RecallScopePicker extends StatefulWidget {
     this.requireCourse = false,
     this.courseError,
     this.enabled = true,
+    this.lockCourse = false,
+    this.lockExamType = false,
   });
+
+  /// Whether the Course dropdown is hidden for [value].
+  bool get courseLocked => lockCourse && value.courseId != null;
+
+  /// Whether the Exam type dropdown is hidden for [value].
+  bool get examTypeLocked =>
+      courseLocked && lockExamType && value.courseTypeId != null;
 
   @override
   State<RecallScopePicker> createState() => _RecallScopePickerState();
@@ -114,7 +134,9 @@ class _RecallScopePickerState extends State<RecallScopePicker> {
   @override
   void initState() {
     super.initState();
-    _loadCourses();
+    // A locked course names itself from the course tree; the full course
+    // list is only needed for the dropdown.
+    if (!widget.courseLocked) _loadCourses();
     final courseId = widget.value.courseId;
     if (courseId != null) _loadTree(courseId);
     final typeId = widget.value.courseTypeId;
@@ -126,6 +148,12 @@ class _RecallScopePickerState extends State<RecallScopePicker> {
   @override
   void didUpdateWidget(RecallScopePicker old) {
     super.didUpdateWidget(old);
+
+    // The Course dropdown came back (the lock no longer applies) and was
+    // never filled.
+    if (!widget.courseLocked && old.courseLocked && _courses.isEmpty) {
+      _loadCourses();
+    }
 
     final courseId = widget.value.courseId;
     final typeId = widget.value.courseTypeId;
@@ -227,16 +255,39 @@ class _RecallScopePickerState extends State<RecallScopePicker> {
 
   List<details.CourseType> get _types => _tree?.courseTypes ?? const [];
 
+  /// The locked course's name: from the course tree (always loaded for a
+  /// chosen course), else the course list.
+  String get _courseName {
+    final id = widget.value.courseId;
+    final fromTree = _tree?.id == id ? _tree?.title : null;
+    if (fromTree != null && fromTree.isNotEmpty) return fromTree;
+    for (final c in _courses) {
+      if (c.id == id) return c.title;
+    }
+    return _loadingTypes ? 'Loading…' : 'Course #$id';
+  }
+
+  String get _examTypeName {
+    final id = widget.value.courseTypeId;
+    for (final t in _types) {
+      if (t.id == id) return t.title;
+    }
+    return _loadingTypes ? 'Loading…' : 'Exam type #$id';
+  }
+
   @override
   Widget build(BuildContext context) {
     final scope = widget.value;
+    final courseLocked = widget.courseLocked;
+    final typeLocked = widget.examTypeLocked;
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Four fields: across on an admin window, two on a tablet, stacked
-        // on a phone.
+        // Up to four fields: across on an admin window, two on a tablet,
+        // stacked on a phone. Locked fields are not counted.
+        final fieldCount = 4 - (courseLocked ? 1 : 0) - (typeLocked ? 1 : 0);
         final columns = constraints.maxWidth >= 980
-            ? 4
+            ? fieldCount
             : constraints.maxWidth >= 540
                 ? 2
                 : 1;
@@ -245,10 +296,11 @@ class _RecallScopePickerState extends State<RecallScopePicker> {
 
         Widget cell(Widget child) => SizedBox(width: width, child: child);
 
-        return Wrap(
+        final fields = Wrap(
           spacing: gap,
           runSpacing: gap,
           children: [
+            if (!courseLocked)
             cell(_Dropdown<int>(
               label: widget.requireCourse ? 'Course *' : 'Course',
               hint: 'Any course',
@@ -258,6 +310,7 @@ class _RecallScopePickerState extends State<RecallScopePicker> {
               items: [for (final c in _courses) (value: c.id, label: c.title)],
               onChanged: (id) => widget.onChanged(scope.withCourse(id)),
             )),
+            if (!typeLocked)
             cell(_Dropdown<int>(
               label: 'Exam type',
               hint: _loadingTypes
@@ -334,7 +387,69 @@ class _RecallScopePickerState extends State<RecallScopePicker> {
             )),
           ],
         );
+
+        if (!courseLocked) return fields;
+
+        // Not asked again, but still stated, so the uploader sees where the
+        // deck is going.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _LockedScopeLine(
+              course: _courseName,
+              examType: typeLocked ? _examTypeName : null,
+            ),
+            const SizedBox(height: 12),
+            fields,
+          ],
+        );
       },
+    );
+  }
+}
+
+/// "Course: X · Exam type: Y", read-only.
+class _LockedScopeLine extends StatelessWidget {
+  final String course;
+  final String? examType;
+
+  const _LockedScopeLine({required this.course, this.examType});
+
+  @override
+  Widget build(BuildContext context) {
+    const labelStyle = TextStyle(
+        fontSize: 12.5, color: LmsColors.textGrey, fontWeight: FontWeight.w600);
+    const valueStyle = TextStyle(
+        fontSize: 12.5, color: LmsColors.textDark, fontWeight: FontWeight.w800);
+
+    return Container(
+      key: const Key('recall-scope-locked'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: LmsColors.bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: LmsColors.border),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.lock_outline_rounded,
+              size: 16, color: LmsColors.textGrey),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: [
+                const TextSpan(text: 'Course: ', style: labelStyle),
+                TextSpan(text: course, style: valueStyle),
+                if (examType != null) ...[
+                  const TextSpan(text: '  ·  Exam type: ', style: labelStyle),
+                  TextSpan(text: examType, style: valueStyle),
+                ],
+              ]),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

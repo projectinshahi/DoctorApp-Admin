@@ -45,6 +45,9 @@ dependencies:
   youtube_player_iframe: ^5.2.0
   csv: ^8.0.0
   flutter_svg: ^2.0.10+1
+  # Browser download of the CSV templates (core/utils/save_text_file_web.dart).
+  # Already in the lock file through Flutter's web plugins.
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:

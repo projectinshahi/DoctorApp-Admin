@@ -35,7 +35,7 @@ class LessonTypeUI {
           icon: Icons.quiz_rounded,
           color: Color(0xFF9C5FFF),
           label: 'Quiz',
-          contentLabel: 'Quiz Reference',
+          contentLabel: 'Quiz reference',
           contentHint: 'Question bank / quiz ID',
         );
       case LessonType.text:

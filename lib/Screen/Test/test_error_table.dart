@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/theam/theam_dart.dart';
 import '../../models/admin_test_model.dart';
+import '../../services/admin_test_service.dart';
+import '../../widget/csv_format_help.dart';
 
 /// Everything a rejected CSV upload said, in one table.
 ///
@@ -19,15 +21,17 @@ class TestErrorTable extends StatelessWidget {
   /// duplicates nothing and imports nothing.
   final bool nothingWasSaved;
 
+  /// Opens the test's Images window. When set, and a file name in the CSV
+  /// matched no uploaded image, an "Upload images" button is shown.
+  final VoidCallback? onUploadImages;
+
   const TestErrorTable({
     super.key,
     required this.issues,
     this.nothingWasSaved = true,
+    this.onUploadImages,
   });
 
-  /// The server tells an admin to "upload the images first", which this panel
-  /// has no button for. Left alone that sends them looking for one, so the two
-  /// routes that do exist are named underneath it.
   static bool _isImageField(TestUploadIssue i) =>
       i.field.toLowerCase().contains('image');
 
@@ -36,21 +40,39 @@ class TestErrorTable extends StatelessWidget {
     final errors = issues.where((i) => !i.isWarning).toList();
     final warnings = issues.where((i) => i.isWarning).toList();
     final imageHint = errors.any(_isImageField)
-        ? '\n\nA file name only resolves against images uploaded to this test. '
-            'Either paste the full https://... address instead, or tick '
-            '"Import now, add images later" to bring these rows in without '
-            'their pictures.'
+        ? '\n\nA file name only works for an image uploaded to this test with '
+            'the Images button (same name, including .png / .jpg). Upload the '
+            'missing images and check the CSV again, or paste the full '
+            'https://... link instead, or tick "Upload now, add images later" '
+            'to add these rows without their pictures.'
         : '';
+    final showUploadImages =
+        onUploadImages != null && issues.any(isMissingTestImageIssue);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (showUploadImages) ...[
+          FilledButton.icon(
+            onPressed: onUploadImages,
+            style: FilledButton.styleFrom(
+              backgroundColor: LmsColors.primary,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
+            icon: const Icon(Icons.add_photo_alternate_outlined, size: 17),
+            label: const Text('Upload images',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (errors.isNotEmpty) ...[
           _Banner(
             color: LmsColors.error,
             icon: Icons.error_outline_rounded,
             title: '${errors.length} line${errors.length == 1 ? '' : 's'} '
-                'could not be imported',
+                'with problems',
             body: nothingWasSaved
                 ? 'Nothing was saved — fix these lines and re-upload the file.'
                     '$imageHint'
@@ -58,6 +80,11 @@ class TestErrorTable extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           _Table(issues: errors, color: LmsColors.error),
+          const SizedBox(height: 6),
+          // The table says what is wrong; the format says what right looks
+          // like.
+          const CsvFormatHelpButton(
+              kind: CsvFormatKind.test, label: 'View format'),
         ],
 
         if (warnings.isNotEmpty) ...[
@@ -66,7 +93,7 @@ class TestErrorTable extends StatelessWidget {
             color: Color(0xFFB8860B),
             icon: Icons.warning_amber_rounded,
             title: 'Warnings',
-            body: 'These did not block the import. You can continue.',
+            body: 'These did not stop the upload. You can continue.',
           ),
           const SizedBox(height: 12),
           _Table(issues: warnings, color: const Color(0xFFB8860B)),
