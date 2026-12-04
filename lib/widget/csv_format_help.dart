@@ -220,16 +220,17 @@ const CsvFormatSpec kTestCsvFormat = CsvFormatSpec(
   answerRule: 'correct_option is a LETTER: A, B, C or D (E or F when those '
       'options are used). Not a number. (QBank uses numbers - do not mix '
       'them up.)',
+  // Same order as the QBank help: question, options, answer.
   requiredColumns: [
-    CsvColumnHelp('correct_option',
-        'The letter of the right option, A to F. It must point to an option '
-        'that is filled in.'),
-    CsvColumnHelp('option_a, option_b, option_c, option_d',
-        'The four answer choices. Each needs text, or a picture in '
-        'option_a_image_url ... option_d_image_url.'),
     CsvColumnHelp('question_text',
         'The question. Can be left blank only if question_image_url has a '
         'picture.'),
+    CsvColumnHelp('option_a, option_b, option_c, option_d',
+        'The four answer choices. Each needs text, or a picture in '
+        'option_a_image_url ... option_d_image_url.'),
+    CsvColumnHelp('correct_option',
+        'The letter of the right option, A to F. It must point to an option '
+        'that is filled in.'),
   ],
   optionalColumns: [
     CsvColumnHelp('option_e, option_f',
@@ -253,11 +254,11 @@ const CsvFormatSpec kTestCsvFormat = CsvFormatSpec(
     'One question per row. The number of rows should match the test\'s '
         'question count - it still uploads, but cannot be published until '
         'they match.',
-    'correct_option is a letter A to F (not a number) and its option must be '
-        'filled in.',
     'option_a to option_d are needed on every row (text or picture). '
         'option_e and option_f are optional; option_f only if option_e is '
         'filled.',
+    'correct_option is a letter A to F (not a number) and its option must be '
+        'filled in.',
     'question_order, if used: whole numbers, no number used twice.',
     'Images: upload them FIRST with the "Images" button (on the test row, or '
         'beside Choose CSV file), then type each file name in the CSV. The '
@@ -276,8 +277,11 @@ const CsvFormatSpec kTestCsvFormat = CsvFormatSpec(
     _kSaveRule,
     'The CSV file can be up to $kTestCsvMaxMb MB; each image up to '
         '$kTestImageMaxMb MB.',
-    'If ANY row has a problem, nothing is saved. Every problem is listed '
-        'with its line number - fix them all and upload again.',
+    'After you choose the file, its questions are shown. Nothing is sent '
+        'until you click "Upload N questions" and confirm.',
+    'If ANY row has a problem, the whole file is refused and nothing is '
+        'saved. Every problem is listed with its row number (the header is '
+        'row 1) - fix them all and choose the file again.',
     'Questions can be replaced only while the test is not published '
         '(unpublish first), and never after students have attempted it.',
     'Uploading never publishes. You review the paper, then publish.',

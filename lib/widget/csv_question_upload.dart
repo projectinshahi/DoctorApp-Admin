@@ -57,48 +57,102 @@ String get qbankCsvTemplate => kQbankCsvFormat.template;
 Future<void> showQuestionCsvFormat(BuildContext context) =>
     showCsvFormatHelp(context, CsvFormatKind.qbank);
 
-/// Every problem in a refused file, by row.
+/// The amber of a problem list that did not stop the upload.
+const Color kCsvWarningColor = Color(0xFFB8860B);
+
+/// The heading of a refused file's problem list, worded the same for QBank and
+/// Mock Test files.
+String csvRefusedHeading(int count) =>
+    '$count problem${count == 1 ? '' : 's'} in this file. Nothing was saved - '
+    'fix ${count == 1 ? 'it' : 'them'} and choose the file again.';
+
+/// Every problem in a refused file, by row ("Row N", the header is row 1).
+///
+/// Shared by both CSV uploads: QBank (checked in the app) and Mock Test
+/// (checked by the server, see TestErrorTable), so a problem looks the same
+/// whichever file it is in.
 class CsvIssueList extends StatelessWidget {
   final List<CsvRowIssue> issues;
 
   /// How many rows to list before "...and N more".
   final int maxShown;
 
-  const CsvIssueList({super.key, required this.issues, this.maxShown = 40});
+  /// Which format "View format" opens.
+  final CsvFormatKind kind;
+
+  /// Amber "did not stop the upload" list instead of a red refusal.
+  final bool warning;
+
+  /// Replaces the default heading ([csvRefusedHeading]).
+  final String? title;
+
+  /// A line under the heading (e.g. how image names are matched).
+  final String? note;
+
+  /// A button shown under the heading (e.g. "Upload images").
+  final Widget? action;
+
+  /// The "View format" link at the bottom.
+  final bool showFormatButton;
+
+  const CsvIssueList({
+    super.key,
+    required this.issues,
+    this.maxShown = 40,
+    this.kind = CsvFormatKind.qbank,
+    this.warning = false,
+    this.title,
+    this.note,
+    this.action,
+    this.showFormatButton = true,
+  });
 
   @override
   Widget build(BuildContext context) {
     final shown = issues.take(maxShown).toList();
+    final color = warning ? kCsvWarningColor : LmsColors.error;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: LmsColors.errorBg,
+        color: warning ? kCsvWarningColor.withValues(alpha: 0.08) : LmsColors.errorBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: LmsColors.errorBorder),
+        border: Border.all(
+            color: warning
+                ? kCsvWarningColor.withValues(alpha: 0.35)
+                : LmsColors.errorBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.error_outline_rounded,
-                  size: 18, color: LmsColors.error),
+              Icon(
+                  warning
+                      ? Icons.warning_amber_rounded
+                      : Icons.error_outline_rounded,
+                  size: 18,
+                  color: color),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '${issues.length} problem${issues.length == 1 ? '' : 's'} '
-                  'in this file. Nothing was saved - fix '
-                  '${issues.length == 1 ? 'it' : 'them'} and choose the file '
-                  'again.',
-                  style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: LmsColors.error),
+                  title ?? csvRefusedHeading(issues.length),
+                  style: TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w700, color: color),
                 ),
               ),
             ],
           ),
+          if (note != null) ...[
+            const SizedBox(height: 6),
+            Text(note!,
+                style: TextStyle(fontSize: 12, height: 1.4, color: color)),
+          ],
+          if (action != null) ...[
+            const SizedBox(height: 8),
+            action!,
+          ],
           const SizedBox(height: 8),
           for (final issue in shown)
             Padding(
@@ -109,27 +163,28 @@ class CsvIssueList extends StatelessWidget {
                   SizedBox(
                     width: 64,
                     child: Text(issue.label,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
-                            color: LmsColors.error)),
+                            color: color)),
                   ),
                   Expanded(
                     child: Text(issue.message,
-                        style: const TextStyle(
-                            fontSize: 12, height: 1.35, color: LmsColors.error)),
+                        style: TextStyle(
+                            fontSize: 12, height: 1.35, color: color)),
                   ),
                 ],
               ),
             ),
           if (issues.length > shown.length)
             Text('...and ${issues.length - shown.length} more',
-                style: const TextStyle(fontSize: 12, color: LmsColors.error)),
-          const SizedBox(height: 6),
-          // The list says what is wrong; the format says what right looks
-          // like. Both are needed to fix a file.
-          const CsvFormatHelpButton(
-              kind: CsvFormatKind.qbank, label: 'View format'),
+                style: TextStyle(fontSize: 12, color: color)),
+          if (showFormatButton) ...[
+            const SizedBox(height: 6),
+            // The list says what is wrong; the format says what right looks
+            // like. Both are needed to fix a file.
+            CsvFormatHelpButton(kind: kind, label: 'View format'),
+          ],
         ],
       ),
     );

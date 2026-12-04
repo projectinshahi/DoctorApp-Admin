@@ -12,6 +12,7 @@ import '../../services/admin_test_service.dart';
 import '../../widget/csv_format_help.dart';
 import '../../widget/question_image_view.dart';
 import '../../widget/shimmer_loading.dart';
+import 'test_csv_preview.dart';
 import 'test_error_table.dart';
 import 'test_images_dialog.dart';
 import 'test_folder_picker.dart';
@@ -113,6 +114,10 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
   int? _pickedRowCount;
   TestUploadResult? _uploadResult;
 
+  /// The picked file as the app reads it, shown before anything is sent
+  /// (the QBank upload's "check, then save" order).
+  TestCsvPreview? _pickedPreview;
+
   /// Kept so the file can be re-sent with a different flag without making the
   /// admin find it in the file dialog again.
   Uint8List? _pickedBytes;
@@ -213,7 +218,9 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
 
   // ── Step 2 ───────────────────────────────────────────────────────
 
-  Future<void> _pickAndUpload() async {
+  /// Choose a file and read it here: its questions are shown, and nothing is
+  /// sent until the admin confirms "Upload N questions" ([_confirmAndUpload]).
+  Future<void> _pickCsv() async {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: const ['csv'],
@@ -224,19 +231,56 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
     final bytes = picked.files.single.bytes!;
     final name = picked.files.single.name;
 
+    final preview = readTestCsvPreview(bytes);
+
     // Counted locally so a row-count mismatch is caught before a round trip.
-    // A quoted question stem may contain newlines, so this is a floor, not a
-    // guarantee - the server still has the final say.
-    final rows = _countCsvRows(bytes);
+    // The reader's count when the file reads; otherwise the line counter (a
+    // floor, not a guarantee) - the server still has the final say.
+    final rows =
+        preview.isReadable ? preview.questions.length : _countCsvRows(bytes);
 
     setState(() {
       _pickedFileName = name;
       _pickedBytes = bytes;
       _pickedRowCount = rows;
+      _pickedPreview = preview;
       _uploadResult = null;
+      _imagesChanged = false;
       _error = null;
     });
+  }
 
+  /// "Upload N questions": the same confirm as a QBank upload, then the send.
+  Future<void> _confirmAndUpload() async {
+    final test = _test;
+    final name = _pickedFileName;
+    if (test == null || name == null) return;
+    final replacing = test.questionCount;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(testUploadConfirmTitle(_pickedRowCount, test.title)),
+        content: Text(
+          testUploadConfirmBody(
+            fileName: name,
+            replacing: replacing,
+            allowMissingImages: _allowMissingImages,
+          ),
+          style: const TextStyle(fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(
+                  replacing > 0 ? 'Replace questions' : 'Upload questions')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     await _sendPickedFile();
   }
 
@@ -736,13 +780,10 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
           const SizedBox(height: 16),
 
           // Said before the file is chosen, not only after it is refused.
-          const Text(
-            'Before choosing a file, check it follows the Mock Test format: '
-            'option_a to option_d filled on every row, and correct_option is '
-            'the option LETTER (A-F), not a number.',
-            style: TextStyle(
-                fontSize: 12.5, height: 1.4, color: LmsColors.textDark),
-          ),
+          // Same place and wording style as the QBank file picker.
+          const Text(kTestCsvReminder,
+              style: TextStyle(
+                  fontSize: 12, height: 1.4, color: LmsColors.textDark)),
           const SizedBox(height: 6),
           // Pictures go up first, so their names resolve when the CSV does.
           const Text(
@@ -750,7 +791,7 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
             'type each file name (e.g. ecg1.png) in the CSV image columns - or '
             'paste a full https:// link.',
             style: TextStyle(
-                fontSize: 12.5, height: 1.4, color: LmsColors.textGrey),
+                fontSize: 12, height: 1.4, color: LmsColors.textGrey),
           ),
           const SizedBox(height: 10),
 
@@ -762,7 +803,7 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
               _PrimaryButton(
                 label: _pickedFileName == null ? 'Choose CSV file' : 'Choose another file',
                 busy: _isBusy,
-                onPressed: _pickAndUpload,
+                onPressed: _pickCsv,
                 icon: Icons.upload_file_rounded,
               ),
               OutlinedButton.icon(
@@ -786,7 +827,9 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
 
           // After images were added or removed, the picked CSV can be sent
           // again without finding it in the file dialog.
-          if (_imagesChanged && _pickedBytes != null) ...[
+          // Only once the file was sent: before that, "Upload N questions"
+          // below sends it with the new images anyway.
+          if (_imagesChanged && _pickedBytes != null && result != null) ...[
             const SizedBox(height: 12),
             _UploadBanner(
               color: LmsColors.primary,
@@ -803,10 +846,13 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
           ],
 
           if (_pickedFileName != null) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
             Text(
-              '$_pickedFileName'
-              '${_pickedRowCount != null ? ' · $_pickedRowCount question rows' : ''}',
+              testPickedFileLine(
+                fileName: _pickedFileName!,
+                questions: _pickedRowCount,
+                refused: result != null && !result.isSuccess,
+              ),
               style: const TextStyle(fontSize: 12.5, color: LmsColors.textGrey),
             ),
           ],
@@ -839,6 +885,32 @@ class _TestWizardScreenState extends State<TestWizardScreen> {
                   // only way out is the file.
                   : null,
             ),
+          ],
+
+          // Picked, not sent yet: the questions as read here, and the one
+          // button that sends them (after a confirm) - as a QBank file is
+          // shown before it is saved.
+          if (_pickedBytes != null && result == null) ...[
+            const SizedBox(height: 16),
+            _PrimaryButton(
+              label: _pickedRowCount == null
+                  ? 'Upload this file'
+                  : 'Upload $_pickedRowCount question'
+                      '${_pickedRowCount == 1 ? '' : 's'}',
+              busy: _isBusy,
+              onPressed: _confirmAndUpload,
+              icon: Icons.cloud_upload_outlined,
+            ),
+            const SizedBox(height: 16),
+            if (_pickedPreview?.isReadable ?? false)
+              TestCsvRowsPreview(questions: _pickedPreview!.questions)
+            else
+              Text(
+                '${_pickedPreview?.readError ?? 'This file could not be read here.'} '
+                'You can still upload it: the server checks every row and '
+                'lists any problem by row.',
+                style: const TextStyle(fontSize: 12, color: LmsColors.textGrey),
+              ),
           ],
 
           if (result != null && result.isSuccess) ...[

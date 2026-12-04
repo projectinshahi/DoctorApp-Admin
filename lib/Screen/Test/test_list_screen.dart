@@ -280,8 +280,11 @@ class _TestListScreenState extends State<TestListScreen>
   /// Every branch ends in the wizard's own upload step (same picker, error
   /// table, "Make this test N questions" fix), so there is one upload UI, not
   /// two. What differs is only what has to be said before it opens:
-  ///   upload          -> straight in, the paper is empty
-  ///   replace         -> confirm, the upload swaps out every question
+  ///   upload, replace -> straight in. As with a QBank upload, the one
+  ///                      confirm comes after the file is read ("Upload N
+  ///                      questions to "test"?", which says it replaces all
+  ///                      of them); the upload step also shows "This
+  ///                      replaces all N questions" before a file is chosen
   ///   unpublishFirst  -> explain; nothing is changed from here (the server
   ///                      refuses to swap a live paper, and unpublishing is a
   ///                      decision the admin should take on its own button)
@@ -290,6 +293,7 @@ class _TestListScreenState extends State<TestListScreen>
       case TestCsvAction.locked:
         return;
       case TestCsvAction.upload:
+      case TestCsvAction.replace:
         await _openWizard(test: test, startAt: TestStep.upload);
         return;
       case TestCsvAction.unpublishFirst:
@@ -314,37 +318,6 @@ class _TestListScreenState extends State<TestListScreen>
             ],
           ),
         );
-        return;
-      case TestCsvAction.replace:
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: const Text('Replace the questions?'),
-            content: Text(
-              'This replaces all ${test.questionCount} question'
-              '${test.questionCount == 1 ? '' : 's'} on "${test.title}" with '
-              'the rows of the CSV you pick next. If the file has errors, '
-              'nothing is changed.',
-              style: const TextStyle(fontSize: 13.5, height: 1.45),
-            ),
-            actions: [
-              const CsvFormatHelpButton(
-                  kind: CsvFormatKind.test, label: 'View format'),
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Cancel')),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Choose CSV'),
-              ),
-            ],
-          ),
-        );
-        if (confirmed == true && mounted) {
-          await _openWizard(test: test, startAt: TestStep.upload);
-        }
         return;
     }
   }
