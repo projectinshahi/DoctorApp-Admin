@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/theam/theam_dart.dart';
 import '../../models/admin_test_model.dart';
+import '../../models/question_bank_model.dart';
 import '../../services/admin_test_service.dart';
+import '../../services/question_bank_service.dart';
 
 /// Add or edit one question.
 ///
@@ -19,6 +21,13 @@ import '../../services/admin_test_service.dart';
 /// only after E, and the correct answer can only be a filled option. All six
 /// are always sent, a hidden one as "" — that is how a removed E/F is cleared
 /// on the server.
+///
+/// [QuestionFormSheet.qbank] reuses the same form to edit a QBank question
+/// (PUT /api/questions/:id). The question bank is stricter: the question and
+/// every option need TEXT (an image is extra, never instead), as the
+/// backend's readOptions requires. The paper-only fields (section, subject,
+/// topic, position) give way to difficulty and marks; subject, topic and tags
+/// are not sent, so the question stays in the quiz it was opened from.
 class QuestionFormSheet extends StatefulWidget {
   final int testId;
   final TestPreviewQuestion? existing;
@@ -34,6 +43,13 @@ class QuestionFormSheet extends StatefulWidget {
   /// Replaces the network call (tests). Receives the exact request body.
   final Future<TestResult> Function(Map<String, dynamic> payload)? submit;
 
+  /// The QBank question being edited. Set only by [QuestionFormSheet.qbank].
+  final Question? bankQuestion;
+
+  /// Replaces the QBank network call (tests). Receives the exact PUT body.
+  final Future<QuestionResult> Function(Map<String, dynamic> payload)?
+      bankSubmit;
+
   const QuestionFormSheet({
     super.key,
     required this.testId,
@@ -41,7 +57,21 @@ class QuestionFormSheet extends StatefulWidget {
     this.knownSections = const [],
     required this.nextOrder,
     this.submit,
-  });
+  })  : bankQuestion = null,
+        bankSubmit = null;
+
+  /// Edit one question-bank (QBank) question.
+  const QuestionFormSheet.qbank({
+    super.key,
+    required Question question,
+    Future<QuestionResult> Function(Map<String, dynamic> payload)? onSubmit,
+  })  : bankQuestion = question,
+        bankSubmit = onSubmit,
+        testId = 0,
+        existing = null,
+        knownSections = const [],
+        nextOrder = 0,
+        submit = null;
 
   @override
   State<QuestionFormSheet> createState() => _QuestionFormSheetState();
@@ -49,6 +79,7 @@ class QuestionFormSheet extends StatefulWidget {
 
 class _QuestionFormSheetState extends State<QuestionFormSheet> {
   late final _service = AdminTestService();
+  late final _bankService = QuestionBankService();
   final _formKey = GlobalKey<FormState>();
 
   late final _questionText = TextEditingController();
@@ -58,6 +89,9 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
   late final _subject = TextEditingController();
   late final _topic = TextEditingController();
   late final _order = TextEditingController();
+  late final _marksCorrect = TextEditingController();
+  late final _marksIncorrect = TextEditingController();
+  Difficulty _difficulty = Difficulty.medium;
 
   final _optionText =
       List.generate(_letters.length, (_) => TextEditingController());
@@ -80,13 +114,32 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
   static const _letters = ['A', 'B', 'C', 'D', 'E', 'F'];
   static const _requiredCount = 4;
 
-  bool get _isEdit => widget.existing != null;
+  bool get _isBank => widget.bankQuestion != null;
+  bool get _isEdit => widget.existing != null || _isBank;
 
   @override
   void initState() {
     super.initState();
     final q = widget.existing;
-    if (q != null) {
+    final b = widget.bankQuestion;
+    if (b != null) {
+      _questionText.text = b.questionText;
+      _questionImage.text = b.questionImageUrl ?? '';
+      _explanation.text = b.explanation ?? '';
+      _difficulty = b.difficulty;
+      _marksCorrect.text = _numText(b.marksCorrect);
+      _marksIncorrect.text = _numText(b.marksIncorrect);
+      final options = b.options.take(_letters.length).toList();
+      for (var i = 0; i < options.length; i++) {
+        _optionText[i].text = options[i].optionText;
+        _optionImage[i].text = options[i].optionImageUrl ?? '';
+      }
+      final correct = options.indexWhere((o) => o.isCorrect);
+      _correct = correct >= 0 ? _letters[correct] : '';
+      // An older question with fewer than four options opens with empty
+      // blocks to fill: the server now refuses fewer than four.
+      _shown = options.length.clamp(_requiredCount, _letters.length);
+    } else if (q != null) {
       _questionText.text = q.questionText;
       _questionImage.text = q.questionImageUrl ?? '';
       _explanation.text = q.explanation ?? '';
@@ -112,13 +165,19 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
     }
   }
 
+  /// 1.0 shows as "1", 0.25 as "0.25".
+  static String _numText(num value) =>
+      value == value.roundToDouble() ? '${value.toInt()}' : '$value';
+
   void _onOptionEdited() {
     if (mounted) setState(() {});
   }
 
+  /// QBank options need text (backend readOptions); a Mock Test option may
+  /// be an image alone.
   bool _filled(int i) =>
       _optionText[i].text.trim().isNotEmpty ||
-      _optionImage[i].text.trim().isNotEmpty;
+      (!_isBank && _optionImage[i].text.trim().isNotEmpty);
 
   /// Letters the correct answer may be: A–D always, E/F only when filled.
   List<String> get _answerLetters => [
@@ -176,6 +235,8 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
       _subject,
       _topic,
       _order,
+      _marksCorrect,
+      _marksIncorrect,
       ..._optionText,
       ..._optionImage,
     ]) {
@@ -186,11 +247,15 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
 
   /// Text or image, never neither.
   String? _missing() {
-    if (_questionText.text.trim().isEmpty && _questionImage.text.trim().isEmpty) {
-      return 'The question needs text or an image';
+    final needs = _isBank ? 'needs text' : 'needs text or an image';
+    if (_isBank
+        ? _questionText.text.trim().isEmpty
+        : _questionText.text.trim().isEmpty &&
+            _questionImage.text.trim().isEmpty) {
+      return 'The question $needs';
     }
     for (var i = 0; i < _requiredCount; i++) {
-      if (!_filled(i)) return 'Option ${_letters[i]} needs text or an image';
+      if (!_filled(i)) return 'Option ${_letters[i]} $needs';
     }
     // Backend rule "F needs E".
     if (_shown > 5 && _filled(5) && !_filled(4)) {
@@ -204,7 +269,50 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
     if (!_answerLetters.contains(_correct)) {
       return 'The correct answer must be a filled option';
     }
+    if (_isBank) {
+      for (final (c, label) in [
+        (_marksCorrect, 'Marks if correct'),
+        (_marksIncorrect, 'Marks if wrong'),
+      ]) {
+        final t = c.text.trim();
+        if (t.isNotEmpty && num.tryParse(t) == null) {
+          return '$label must be a number';
+        }
+      }
+    }
     return null;
+  }
+
+  /// PUT /api/questions/:id body. Options are replaced wholesale on the
+  /// server, so only the shown ones go (a removed E/F simply is not sent).
+  /// Subject, topic, tags and status are left out, so they stay as they are.
+  /// An emptied image or explanation goes as null, which clears it.
+  Map<String, dynamic> _bankPayload() {
+    String? orNull(TextEditingController c) {
+      final t = c.text.trim();
+      return t.isEmpty ? null : t;
+    }
+
+    final marksCorrect = num.tryParse(_marksCorrect.text.trim());
+    final marksIncorrect = num.tryParse(_marksIncorrect.text.trim());
+
+    return {
+      'questionText': _questionText.text.trim(),
+      'questionImageUrl': orNull(_questionImage),
+      'explanation': orNull(_explanation),
+      'difficulty': _difficulty.apiValue,
+      'marksCorrect': ?marksCorrect,
+      'marksIncorrect': ?marksIncorrect,
+      'options': [
+        for (var i = 0; i < _shown; i++)
+          {
+            'optionText': _optionText[i].text.trim(),
+            'optionImageUrl': orNull(_optionImage[i]),
+            'isCorrect': _letters[i] == _correct,
+            'displayOrder': i,
+          },
+      ],
+    };
   }
 
   /// Empty strings are sent, not dropped: `""` clears a field on the server,
@@ -245,6 +353,24 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
       _error = null;
       _problems = const {};
     });
+
+    if (_isBank) {
+      final bankSubmit = widget.bankSubmit;
+      final result = bankSubmit != null
+          ? await bankSubmit(_bankPayload())
+          : await _bankService.updateQuestionFields(
+              widget.bankQuestion!.id, _bankPayload());
+      if (!mounted) return;
+      if (result.isSuccess) {
+        Navigator.pop(context, true);
+        return;
+      }
+      setState(() {
+        _isBusy = false;
+        _error = result.errorMessage ?? 'Could not save the question';
+      });
+      return;
+    }
 
     final submit = widget.submit;
     final result = submit != null
@@ -311,14 +437,18 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const _Hint(
-                        'A question or an option can be an image with no text. '
-                        'Fill either side — just not neither.',
+                      _Hint(
+                        _isBank
+                            ? 'The question and every option need text. An '
+                                'image URL is optional and shows alongside it.'
+                            : 'A question or an option can be an image with no '
+                                'text. Fill either side — just not neither.',
                       ),
                       const SizedBox(height: 16),
 
                       _field(_questionText, 'Question',
-                          maxLines: 3,
+                          minLines: 3,
+                          maxLines: 12,
                           errorText: _problemFor('question_text') ??
                               _problemFor('questionText')),
                       const SizedBox(height: 12),
@@ -373,31 +503,37 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
                       ),
                       const SizedBox(height: 20),
 
-                      _field(_explanation, 'Explanation', maxLines: 2),
+                      _field(_explanation, 'Explanation',
+                          minLines: 2, maxLines: 12),
                       const SizedBox(height: 14),
 
-                      _sectionField(),
-                      const SizedBox(height: 14),
+                      if (_isBank)
+                        ..._bankFields()
+                      else ...[
+                        _sectionField(),
+                        const SizedBox(height: 14),
 
-                      Row(
-                        children: [
-                          Expanded(child: _field(_subject, 'Subject')),
-                          const SizedBox(width: 12),
-                          Expanded(child: _field(_topic, 'Topic')),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(child: _field(_subject, 'Subject')),
+                            const SizedBox(width: 12),
+                            Expanded(child: _field(_topic, 'Topic')),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
 
-                      _field(_order, 'Position in the paper',
-                          keyboardType: TextInputType.number),
-                      const SizedBox(height: 5),
-                      _Hint(
-                        _isEdit
-                            ? 'Changing this swaps places with whatever '
-                                'question currently holds that position.'
-                            : 'Leave as ${widget.nextOrder} to append. A lower '
-                                'number inserts here and shifts the rest down.',
-                      ),
+                        _field(_order, 'Position in the paper',
+                            keyboardType: TextInputType.number),
+                        const SizedBox(height: 5),
+                        _Hint(
+                          _isEdit
+                              ? 'Changing this swaps places with whatever '
+                                  'question currently holds that position.'
+                              : 'Leave as ${widget.nextOrder} to append. A '
+                                  'lower number inserts here and shifts the '
+                                  'rest down.',
+                        ),
+                      ],
 
                       if (_error != null) ...[
                         const SizedBox(height: 16),
@@ -514,7 +650,8 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
             ],
           ),
           const SizedBox(height: 8),
-          _field(_optionText[i], 'Text', dense: true),
+          _field(_optionText[i], 'Text',
+              dense: true, maxLines: 6),
           const SizedBox(height: 8),
           _field(_optionImage[i], 'Image URL',
               hint: 'https://...', dense: true, errorText: problem),
@@ -522,6 +659,51 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
       ),
     );
   }
+
+  /// QBank only: difficulty and marks, in place of the paper fields.
+  List<Widget> _bankFields() => [
+        const Text('Difficulty',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final d in Difficulty.values)
+              ChoiceChip(
+                label: Text(d.label),
+                selected: _difficulty == d,
+                onSelected: (_) => setState(() => _difficulty = d),
+                selectedColor: LmsColors.primarySoft,
+                labelStyle: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: _difficulty == d
+                      ? LmsColors.primary
+                      : LmsColors.textDark,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: _field(_marksCorrect, 'Marks if correct',
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _field(_marksIncorrect, 'Marks if wrong',
+                  hint: 'e.g. -0.25',
+                  keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true, signed: true)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        const _Hint('Subject, topic and tags stay as they are.'),
+      ];
 
   Widget _sectionField() {
     return Column(
@@ -558,6 +740,7 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
     String label, {
     String? hint,
     int maxLines = 1,
+    int? minLines,
     bool dense = false,
     String? errorText,
     TextInputType? keyboardType,
@@ -573,8 +756,10 @@ class _QuestionFormSheetState extends State<QuestionFormSheet> {
         const SizedBox(height: 6),
         TextFormField(
           controller: controller,
+          // Grows with the text up to maxLines, then scrolls. No length cap.
+          minLines: minLines,
           maxLines: maxLines,
-          keyboardType: keyboardType,
+          keyboardType: maxLines > 1 ? TextInputType.multiline : keyboardType,
           style: const TextStyle(fontSize: 13),
           decoration: InputDecoration(
             hintText: hint,

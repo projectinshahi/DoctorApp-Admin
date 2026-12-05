@@ -74,9 +74,9 @@ class SyncResult {
 ///   2. topic name    -> topicId     (create if missing, under that subject)
 ///   3. rows          -> questions   (skip ones already there, and invalid ones)
 ///
-/// Step 3 uses POST /api/questions/bulk (100 per request, each request all or
-/// nothing), and falls back to one POST /api/questions per row on a server
-/// without the bulk route.
+/// Step 3 uses POST /api/questions/bulk (at most 100 questions and ~1 MB per
+/// request, each request all or nothing), and falls back to one
+/// POST /api/questions per row on a server without the bulk route.
 class SheetQuestionSyncService {
   final SubjectTopicService _taxonomy;
   final QuestionBankService _questions;
@@ -177,17 +177,24 @@ class SheetQuestionSyncService {
     var created = 0;
     var useBulk = true;
 
-    for (var start = 0;
-        start < toCreate.length;
-        start += QuestionBankService.bulkLimit) {
-      final chunk = toCreate.sublist(
-        start,
-        (start + QuestionBankService.bulkLimit).clamp(0, toCreate.length),
-      );
-      final payload = [
-        for (final row in chunk)
-          _toQuestion(row, subjectId: subjectId, topicId: topicId),
-      ];
+    // Batches are capped by count (100) and by size (~1 MB of JSON), so a
+    // file of long MCQs goes up in more, smaller requests instead of one the
+    // server refuses as too large.
+    final pairs = [
+      for (final row in toCreate)
+        (
+          row: row,
+          question: _toQuestion(row, subjectId: subjectId, topicId: topicId),
+        ),
+    ];
+    final batches = QuestionBankService.splitIntoBulkBatches(
+      pairs,
+      (p) => QuestionBankService.bulkPayloadBytes(p.question),
+    );
+
+    for (final batch in batches) {
+      final chunk = [for (final p in batch) p.row];
+      final payload = [for (final p in batch) p.question];
 
       if (useBulk) {
         final bulk = await _questions.bulkCreateQuestions(payload);

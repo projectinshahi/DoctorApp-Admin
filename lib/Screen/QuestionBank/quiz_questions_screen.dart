@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/theam/theam_dart.dart';
 import '../../models/quiz_model.dart';
+import '../../services/question_bank_service.dart';
 import '../../services/quiz_service.dart';
+import '../Test/question_form_sheet.dart';
 import '../../widget/question_image_view.dart';
 import '../../widget/shimmer_loading.dart';
 
@@ -27,11 +29,15 @@ class QuizQuestionsScreen extends StatefulWidget {
 
 class _QuizQuestionsScreenState extends State<QuizQuestionsScreen> {
   final _service = QuizService();
+  final _bankService = QuestionBankService();
 
   QuizQuestionSet? _set;
   bool _isLoading = false;
   bool _isSaving = false;
   String? _error;
+
+  /// The question whose full record is being fetched for the edit form.
+  int? _openingId;
 
   @override
   void initState() {
@@ -181,6 +187,35 @@ class _QuizQuestionsScreenState extends State<QuizQuestionsScreen> {
     }
   }
 
+  /// Opens the shared question form (as Mock Tests' Edit does) for one QBank
+  /// question. The quiz list carries only a summary, so the full question
+  /// (options with the correct one, explanation, marks) is read first from
+  /// GET /api/questions/:id; the form saves with PUT /api/questions/:id.
+  Future<void> _edit(QuizSetQuestion row) async {
+    if (_openingId != null) return;
+    setState(() => _openingId = row.id);
+    final loaded = await _bankService.getQuestion(row.id);
+    if (!mounted) return;
+    setState(() => _openingId = null);
+
+    final question = loaded.question;
+    if (!loaded.isSuccess || question == null) {
+      _toast(loaded.errorMessage ?? 'Could not load the question',
+          isError: true);
+      return;
+    }
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => QuestionFormSheet.qbank(question: question),
+    );
+    if (saved != true || !mounted) return;
+
+    await _load();
+    if (!mounted) return;
+    _toast('Question updated.');
+  }
+
   void _toast(String message, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -291,6 +326,8 @@ class _QuizQuestionsScreenState extends State<QuizQuestionsScreen> {
                         question: question,
                         position: index + 1,
                         draggable: true,
+                        opening: _openingId == question.id,
+                        onEdit: () => _edit(question),
                       ),
                     );
                   },
@@ -303,6 +340,8 @@ class _QuizQuestionsScreenState extends State<QuizQuestionsScreen> {
                     question: set.questions[i],
                     position: i + 1,
                     draggable: false,
+                    opening: _openingId == set.questions[i].id,
+                    onEdit: () => _edit(set.questions[i]),
                   ),
             ],
           ),
@@ -408,10 +447,16 @@ class _QuestionRow extends StatelessWidget {
 
   final bool draggable;
 
+  /// The full question is being fetched for the edit form.
+  final bool opening;
+  final VoidCallback onEdit;
+
   const _QuestionRow({
     required this.question,
     required this.position,
     required this.draggable,
+    required this.opening,
+    required this.onEdit,
   });
 
   @override
@@ -484,6 +529,22 @@ class _QuestionRow extends StatelessWidget {
               ],
             ),
           ),
+          // Same edit icon as a Mock Test question card.
+          opening
+              ? const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2)),
+                )
+              : IconButton(
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_outlined, size: 17),
+                  tooltip: 'Edit',
+                  visualDensity: VisualDensity.compact,
+                  color: LmsColors.textGrey,
+                ),
         ],
       ),
     );

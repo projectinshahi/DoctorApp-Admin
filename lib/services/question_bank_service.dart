@@ -90,7 +90,9 @@ class BulkQuestionResult {
 /// Question bank CRUD:
 ///
 /// CREATE    -> POST   /api/questions
-/// BULK NEW  -> POST   /api/questions/bulk   (max 100, all or nothing)
+/// BULK NEW  -> POST   /api/questions/bulk   (max 100 and ~1 MB per request,
+///                                          see splitIntoBulkBatches; all or
+///                                          nothing per request)
 /// LIST      -> GET    /api/questions?subjectId=&topicId=&difficulty=&status=
 ///                                   &tag=&search=&sort=&page=&limit=
 /// READ      -> GET    /api/questions/:id
@@ -135,6 +137,22 @@ class QuestionBankService {
   String _messageFrom(dynamic decoded, int statusCode, String failureVerb) {
     if (statusCode == 401) return 'Session expired. Please log in again.';
 
+    // Too big for the server's JSON limit. The server's own message says so
+    // plainly; a proxy's 413 page or an older server ("request entity too
+    // large") gets the same plain words.
+    if (statusCode == 413) {
+      final message = decoded is Map && decoded['error'] is Map
+          ? decoded['error']['message']?.toString()
+          : null;
+      if (message != null &&
+          message.isNotEmpty &&
+          message.toLowerCase() != 'request entity too large') {
+        return message;
+      }
+      return 'This upload is too big to send at once. '
+          'Try fewer questions per upload.';
+    }
+
     // A 404 here is not missing data - it is a server that does not have this
     // route at all, which is what an out-of-date deployment looks like. The
     // body is an HTML error page, so there is no message to read out of it.
@@ -172,6 +190,13 @@ class QuestionBankService {
   Future<QuestionResult> updateQuestion(int questionId, Question question) =>
       _send('PUT', '/questions/$questionId', question.toPayload(), 'update question');
 
+  /// PUT with only the fields given: the server leaves anything absent as it
+  /// is (subject, topic, tags, status). `options`, when sent, replaces all of
+  /// them. Used by the QBank "Edit question" form.
+  Future<QuestionResult> updateQuestionFields(
+          int questionId, Map<String, dynamic> fields) =>
+      _send('PUT', '/questions/$questionId', fields, 'update question');
+
   Future<QuestionResult> getQuestion(int questionId) =>
       _send('GET', '/questions/$questionId', null, 'load question');
 
@@ -198,6 +223,48 @@ class QuestionBankService {
 
   /// The most questions one bulk create accepts (MAX_BULK_QUESTIONS).
   static const int bulkLimit = 100;
+
+  /// The most JSON one bulk create sends. The server takes up to 5 MB
+  /// (middleware/jsonBody.js); a batch stays at 1 MB so long MCQs never come
+  /// near it. Older servers refused anything past 100 KB.
+  static const int bulkMaxBytes = 1024 * 1024;
+
+  /// Room for `{"questions":[...],"notify":false}` around the questions.
+  static const int _bulkEnvelopeBytes = 64;
+
+  /// The UTF-8 size of one question as it goes into a bulk body, plus its
+  /// comma.
+  static int bulkPayloadBytes(Question question) =>
+      utf8.encode(jsonEncode(question.toPayload())).length + 1;
+
+  /// Splits [items] into consecutive batches of at most [maxCount] items and
+  /// at most [maxBytes] bytes, measured with [sizeOf]. Order is kept. A single
+  /// item bigger than [maxBytes] goes alone in its own batch (the server
+  /// still takes it up to its own limit).
+  static List<List<T>> splitIntoBulkBatches<T>(
+    List<T> items,
+    int Function(T item) sizeOf, {
+    int maxCount = bulkLimit,
+    int maxBytes = bulkMaxBytes,
+  }) {
+    final batches = <List<T>>[];
+    var current = <T>[];
+    var currentBytes = _bulkEnvelopeBytes;
+    for (final item in items) {
+      final size = sizeOf(item);
+      final full = current.length >= maxCount ||
+          (current.isNotEmpty && currentBytes + size > maxBytes);
+      if (full) {
+        batches.add(current);
+        current = <T>[];
+        currentBytes = _bulkEnvelopeBytes;
+      }
+      current.add(item);
+      currentBytes += size;
+    }
+    if (current.isNotEmpty) batches.add(current);
+    return batches;
+  }
 
   /// Creates up to [bulkLimit] questions in one request, all or nothing.
   ///
