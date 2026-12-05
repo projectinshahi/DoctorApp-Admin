@@ -51,7 +51,10 @@ class _QuizQuestionsScreenState extends State<QuizQuestionsScreen> {
       _error = null;
     });
 
-    final result = await _service.getQuestionSet(widget.quiz.id);
+    // includePool: a filter quiz lists the bank questions it draws from, so
+    // they can be seen and edited (without it the list is always empty).
+    final result =
+        await _service.getQuestionSet(widget.quiz.id, includePool: true);
     if (!mounted) return;
 
     setState(() {
@@ -84,6 +87,7 @@ class _QuizQuestionsScreenState extends State<QuizQuestionsScreen> {
         quizId: current.quizId,
         mode: current.mode,
         totalQuestions: current.totalQuestions,
+        questionCount: current.questionCount,
         questions: moved,
       );
       _isSaving = true;
@@ -393,6 +397,17 @@ class _QuizQuestionsScreenState extends State<QuizQuestionsScreen> {
       if (widget.quiz.topicName != null) widget.quiz.topicName!,
     ].join(' / ');
 
+    // The list below is the whole pool; say how much of it one attempt gets.
+    final total = set.questions.length;
+    final cap = set.questionCount ?? widget.quiz.questionCount;
+    final share = total == 0
+        ? ''
+        : cap != null && cap < total
+            ? ' $total question${total == 1 ? '' : 's'} match; each student '
+                'gets $cap of them at random.'
+            : ' $total question${total == 1 ? '' : 's'} match; each student '
+                'gets all of them.';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -400,11 +415,10 @@ class _QuizQuestionsScreenState extends State<QuizQuestionsScreen> {
           icon: Icons.auto_awesome_outlined,
           color: const Color(0xFFB8860B),
           text: where.isEmpty
-              ? 'Questions are drawn automatically from the question bank. '
-                  'Each student gets a different set, so there is no order to '
-                  'arrange.'
-              : 'Questions are drawn automatically from $where. Each student '
-                  'gets a different set, so there is no order to arrange.',
+              ? 'Questions are drawn automatically from the question bank.'
+                  '$share There is no order to arrange.'
+              : 'Questions are drawn automatically from $where.'
+                  '$share There is no order to arrange.',
         ),
         const SizedBox(height: 10),
         Row(

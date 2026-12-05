@@ -22,8 +22,10 @@ class Quiz {
 
   final String status; // active | inactive
 
-  /// How many questions the filter matches right now. Only the lesson and
-  /// preview responses report these; 0 elsewhere.
+  /// How many questions the quiz can draw on (active pins, or the active
+  /// filter pool) and how many one attempt serves. Reported by the list
+  /// (GET /api/quizzes), GET /api/quizzes/:id and the lesson response; 0 when
+  /// a response leaves them out.
   final int availableQuestions;
   final int servedQuestions;
 
@@ -260,12 +262,21 @@ class QuizQuestionSet {
   final String mode;
 
   final int totalQuestions;
+
+  /// How many questions one attempt gets (null = all), as the server reports
+  /// it next to the list; null when absent.
+  final int? questionCount;
+
+  /// Manual: the pinned questions. Filter: empty, unless the set was read
+  /// with `includePool`, in which case it is the whole pool the quiz draws
+  /// from (each student gets [questionCount] of them, or all).
   final List<QuizSetQuestion> questions;
 
   const QuizQuestionSet({
     required this.quizId,
     required this.mode,
     this.totalQuestions = 0,
+    this.questionCount,
     this.questions = const [],
   });
 
@@ -282,6 +293,7 @@ class QuizQuestionSet {
       quizId: (json['quizId'] as num?)?.toInt() ?? 0,
       mode: (json['mode'] ?? 'filter') as String,
       totalQuestions: (json['totalQuestions'] as num?)?.toInt() ?? 0,
+      questionCount: (json['questionCount'] as num?)?.toInt(),
       questions: raw is List
           ? raw
               .whereType<Map<String, dynamic>>()

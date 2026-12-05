@@ -280,18 +280,25 @@ class QuizService {
 
   /// The questions pinned to a quiz, and which mode it is in.
   ///
-  /// GET /api/quizzes/:id/questions
+  /// GET /api/quizzes/:id/questions[?pool=1]
   ///
   /// `mode` is the whole point: "manual" means the admin pinned exactly these,
   /// in this order; "filter" means the quiz samples from its subject and topic
   /// per student, so there is no order to arrange.
-  Future<QuizQuestionSetResult> getQuestionSet(int quizId) async {
+  ///
+  /// A filter quiz has no pins, so without [includePool] its `questions` is
+  /// empty. With it, the server lists the whole pool the quiz draws from
+  /// (subject + topic + exam tag, active questions) - what the MCQ subject
+  /// screen shows so every question can be edited.
+  Future<QuizQuestionSetResult> getQuestionSet(int quizId,
+      {bool includePool = false}) async {
     final adminToken = await _getToken();
     if (adminToken == null) {
       return QuizQuestionSetResult.failure('Session expired. Please log in again.');
     }
 
-    final uri = Uri.parse('$baseUrl/quizzes/$quizId/questions');
+    final uri = Uri.parse(
+        '$baseUrl/quizzes/$quizId/questions${includePool ? '?pool=1' : ''}');
     _log('[QUIZ SET] GET $uri');
 
     try {
