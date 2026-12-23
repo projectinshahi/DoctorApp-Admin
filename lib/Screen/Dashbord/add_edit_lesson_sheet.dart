@@ -334,6 +334,7 @@ Future<bool?> showAddEditLessonSheet(
       String? initialQuizTitle,
       bool? initialIsFreePreview,
       LessonAccessType? initialAccessType,
+      String? initialVideoSource,
       LessonStatus? initialStatus, // NEW
       Set<int> initialPlanIds = const {}, // NEW - multi-plan selection
       List<LessonPlanSummary> initialPlans = const [], // NEW - keeps delisted plans visible
@@ -368,6 +369,7 @@ Future<bool?> showAddEditLessonSheet(
           initialQuizTitle: initialQuizTitle,
           initialIsFreePreview: initialIsFreePreview,
           initialAccessType: initialAccessType,
+          initialVideoSource: initialVideoSource,
           initialStatus: initialStatus, // NEW
           initialPlanIds: initialPlanIds, // NEW
           initialPlans: initialPlans, // NEW
@@ -400,6 +402,10 @@ class _AddEditLessonSheet extends StatefulWidget {
   final String? initialQuizTitle;
   final bool? initialIsFreePreview;
   final LessonAccessType? initialAccessType;
+
+  /// 'ai' or 'teacher' - which section of the student app's video tab
+  /// ("AI Videos" or "Videos") lists this lesson. Null = 'ai'.
+  final String? initialVideoSource;
   final LessonStatus? initialStatus; // NEW
   final Set<int> initialPlanIds; // NEW
   final List<LessonPlanSummary> initialPlans; // NEW
@@ -445,6 +451,7 @@ class _AddEditLessonSheet extends StatefulWidget {
     this.initialQuizTitle,
     this.initialIsFreePreview,
     this.initialAccessType,
+    this.initialVideoSource,
     this.initialStatus, // NEW
     this.initialPlanIds = const {}, // NEW
     this.initialPlans = const [], // NEW
@@ -473,6 +480,10 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
   /// than silently resetting an existing premium lesson to free.
   late LessonAccessType _accessType;
   late LessonStatus _status; // NEW
+
+  /// 'ai' or 'teacher'. Asked on every non-quiz lesson: the student app
+  /// splits its video tab into "AI Videos" and "Videos" (teacher's) on it.
+  late String _videoSource;
 
   /// No longer asked for - see [_AddEditLessonSheet.initialSubjectId]. Kept so
   /// a save sends exactly what it did before.
@@ -572,6 +583,7 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
     _isFreePreview = widget.initialIsFreePreview ?? false;
     _accessType = widget.initialAccessType ?? LessonAccessType.free;
     _status = widget.initialStatus ?? LessonStatus.draft; // NEW
+    _videoSource = widget.initialVideoSource == 'teacher' ? 'teacher' : 'ai';
     _subjectId = widget.initialSubjectId;
     _planIds = {...widget.initialPlanIds}; // NEW
 
@@ -888,6 +900,7 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
       removeNote: _isQuiz ? false : _noteRemoved,
       isFreePreview: _isFreePreview,
       accessType: _accessType,
+      videoSource: _isQuiz ? null : _videoSource,
       status: _status,
       planIds: _planIds.toList(),
       quizId: _isQuiz ? _linkedQuizId : null,
@@ -911,6 +924,7 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
       displayOrder: widget.initialDisplayOrder,
       isFreePreview: _isFreePreview,
       accessType: _accessType,
+      videoSource: _isQuiz ? null : _videoSource,
       status: _status,
       planIds: _planIds.toList(),
       quizId: _isQuiz ? _linkedQuizId : null,
@@ -1067,6 +1081,44 @@ class _AddEditLessonSheetState extends State<_AddEditLessonSheet> {
                     );
                   }).toList(),
                 ),
+                ],
+
+                // Which section of the student app's video tab lists this
+                // lesson. Quizzes live in QBank, so they are never asked.
+                if (!_isQuiz) ...[
+                  const SizedBox(height: 18),
+                  const _FieldLabel('Show in the app under'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final source in const ['ai', 'teacher'])
+                        ChoiceChip(
+                          label: Text(source == 'ai'
+                              ? 'AI Videos'
+                              : 'Videos'),
+                          selected: _videoSource == source,
+                          onSelected: (_) =>
+                              setState(() => _videoSource = source),
+                          labelStyle: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: _videoSource == source
+                                ? Colors.white
+                                : LmsColors.textDark,
+                          ),
+                          selectedColor: LmsColors.primary,
+                          backgroundColor: LmsColors.bg,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                            side: BorderSide(
+                                color: _videoSource == source
+                                    ? LmsColors.primary
+                                    : LmsColors.border),
+                          ),
+                        ),
+                    ],
+                  ),
                 ],
 
                 // No "Subject" question: the form is always opened from inside

@@ -208,6 +208,7 @@ class _LessonDetailBodyState extends State<_LessonDetailBody> {
       initialQuizTitle: lesson.quiz?.title,
       initialIsFreePreview: lesson.isFreePreview,
       initialAccessType: lesson.accessTypeEnum,
+      initialVideoSource: lesson.videoSource,
       initialStatus: lesson.statusEnum,
       initialPlanIds: lesson.planIds, // NEW
       initialPlans: lesson.plans, // NEW

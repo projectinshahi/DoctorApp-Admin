@@ -238,6 +238,7 @@ class LessonService {
     int? displayOrder,
     bool? isFreePreview,
     LessonAccessType? accessType,
+    String? videoSource,
     LessonStatus? status,
     int? planId,
     List<int>? planIds,
@@ -266,6 +267,8 @@ class LessonService {
     if (displayOrder != null) body['displayOrder'] = displayOrder;
     if (isFreePreview != null) body['isFreePreview'] = isFreePreview;
     if (accessType != null) body['accessType'] = accessType.apiValue;
+    // 'ai' or 'teacher': which section of the student app's video tab.
+    if (videoSource != null) body['videoSource'] = videoSource;
     if (status != null) body['status'] = status.apiValue;
     if (quizId != null) body['quizId'] = quizId;
     // Optional, and for filtering only - it changes nothing a student sees.
@@ -319,6 +322,7 @@ class LessonService {
     int? displayOrder,
     bool? isFreePreview,
     LessonAccessType? accessType,
+    String? videoSource,
     LessonStatus? status,
     int? planId,
     List<int>? planIds,
@@ -380,6 +384,8 @@ class LessonService {
     if (displayOrder != null) body['displayOrder'] = displayOrder;
     if (isFreePreview != null) body['isFreePreview'] = isFreePreview;
     if (accessType != null) body['accessType'] = accessType.apiValue;
+    // 'ai' or 'teacher': which section of the student app's video tab.
+    if (videoSource != null) body['videoSource'] = videoSource;
     if (status != null) body['status'] = status.apiValue;
 
     // Same omit/null convention as the media fields: key absent leaves the

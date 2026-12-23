@@ -259,6 +259,7 @@ mixin CourseContentActions<T extends StatefulWidget> on State<T> {
       initialQuizTitle: full.quiz?.title,
       initialIsFreePreview: full.isFreePreview,
       initialAccessType: full.accessTypeEnum,
+      initialVideoSource: full.videoSource,
       initialStatus: full.statusEnum,
       initialPlanIds: full.planIds,
       initialPlans: full.plans,

@@ -117,6 +117,11 @@ class LessonDetail {
   final int displayOrder;
   final bool isFreePreview;
   final String accessType; // raw API value: 'free' | 'premium'
+
+  /// Who made the lesson's videos: 'ai' or 'teacher'. The student app lists
+  /// them under "AI Videos" or "Videos". 'ai' from a server that
+  /// does not send it yet, which is what every older lesson is.
+  final String videoSource;
   final String status; // raw API value: 'draft' | 'published' | 'archived'
   final int? planId; // specific plan required when accessType == 'premium'
 
@@ -153,6 +158,7 @@ class LessonDetail {
     required this.displayOrder,
     required this.isFreePreview,
     required this.accessType,
+    this.videoSource = 'ai',
     required this.status,
     this.planId,
     this.plans = const [],
@@ -185,6 +191,7 @@ class LessonDetail {
       displayOrder: (json['displayOrder'] as num?)?.toInt() ?? 0,
       isFreePreview: json['isFreePreview'] as bool? ?? false,
       accessType: json['accessType'] as String? ?? 'free',
+      videoSource: json['videoSource'] as String? ?? 'ai',
       status: json['status'] as String? ?? 'draft',
       planId: json['planId'] as int?,
       plans: parseLessonPlans(json),

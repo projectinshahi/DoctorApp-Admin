@@ -42,6 +42,7 @@ class LessonUpdateProvider extends ChangeNotifier {
     int? displayOrder,
     bool? isFreePreview,
     LessonAccessType? accessType,
+    String? videoSource, // 'ai' | 'teacher'
     LessonStatus? status, // NEW
     int? planId, // NEW
     List<int>? planIds, // NEW - the full multi-plan selection
@@ -68,6 +69,7 @@ class LessonUpdateProvider extends ChangeNotifier {
       displayOrder: displayOrder,
       isFreePreview: isFreePreview,
       accessType: accessType,
+      videoSource: videoSource,
       status: status, // NEW
       planId: planId, // NEW
       planIds: planIds, // NEW
@@ -111,6 +113,7 @@ class LessonUpdateProvider extends ChangeNotifier {
     int? displayOrder,
     bool? isFreePreview,
     LessonAccessType? accessType,
+    String? videoSource, // 'ai' | 'teacher'
     LessonStatus? status, // NEW
     int? planId, // NEW
     List<int>? planIds, // NEW - the full multi-plan selection
@@ -144,6 +147,7 @@ class LessonUpdateProvider extends ChangeNotifier {
       displayOrder: displayOrder,
       isFreePreview: isFreePreview,
       accessType: accessType,
+      videoSource: videoSource,
       status: status, // NEW
       planId: planId, // NEW
       planIds: planIds, // NEW
